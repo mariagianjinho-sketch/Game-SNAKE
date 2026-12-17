@@ -1,654 +1,508 @@
+import base64
+import io
+import math
+import random
+import struct
+import time
+import wave
+from typing import Dict, List, Optional, Tuple
+
+# Configura o Pygame para renderizar em memória sem exigir display gráfico nativo
+import os
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+
 import pandas as pd
+import pygame
 import streamlit as st
 import streamlit.components.v1 as components
 
-# Configuração da página
+# ---------------------------------------------------------------------------
+# Configurações gerais do jogo (tema Horta)
+# ---------------------------------------------------------------------------
 st.set_page_config(
-    page_title="Cobrinha na Horta 3D",
-    page_icon="🐍",
-    layout="wide",
-    initial_sidebar_state="collapsed",
+    page_title="Cobrinha na Horta",
+    page_icon="🍓",
+    layout="centered",
 )
 
-# Estilo customizado para deixar o layout limpo e focado no jogo
-st.markdown(
-    """
-    <style>
-        .block-container {
-            padding-top: 1.5rem;
-            padding-bottom: 1rem;
-            max-width: 1100px;
-        }
-        h1 {
-            color: #2e7d32;
-            text-align: center;
-            margin-bottom: 0.2rem;
-        }
-        .subtitulo {
-            text-align: center;
-            color: #558b2f;
-            font-size: 1.05rem;
-            margin-bottom: 1rem;
-        }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
-st.title("🐍 Cobrinha na Horta 3D")
-st.markdown(
-    '<p class="subtitulo">Mova o <b>mouse</b> (ou toque/arraste no <b>celular</b>) para guiar a cobrinha. '
-    'Coma as frutas e os insetos, mas cuidado para não bater no próprio corpo!</p>',
-    unsafe_allow_html=True,
-)
-
-# Jogo completo em HTML5 Canvas com estética 3D, cenário de horta,
-# controle suave por mouse/touch, sem obstáculos e reinício instantâneo.
-jogo_html = r"""
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<style>
-  * {
-    box-sizing: border-box;
-    user-select: none;
-    -webkit-user-select: none;
-    margin: 0;
-    padding: 0;
-  }
-  body {
-    background: transparent;
-    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
-  }
-  #hud {
-    width: 100%;
-    max-width: 900px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    background: linear-gradient(135deg, #2e7d32, #1b5e20);
-    color: #fff;
-    padding: 10px 18px;
-    border-radius: 14px 14px 0 0;
-    box-shadow: 0 4px 10px rgba(0,0,0,0.2);
-    font-size: 16px;
-    font-weight: 600;
-  }
-  .hud-item {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  #canvas-container {
-    position: relative;
-    width: 100%;
-    max-width: 900px;
-    border-radius: 0 0 14px 14px;
-    overflow: hidden;
-    box-shadow: 0 12px 28px rgba(0,0,0,0.35);
-    border: 4px solid #3e2723;
-    border-top: none;
-    touch-action: none;
-  }
-  canvas {
-    display: block;
-    width: 100%;
-    height: auto;
-    cursor: crosshair;
-    background: #6d4c41;
-  }
-  #overlay {
-    position: absolute;
-    inset: 0;
-    background: rgba(20, 35, 18, 0.78);
-    backdrop-filter: blur(4px);
-    display: none;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    color: #ffffff;
-    text-align: center;
-    padding: 20px;
-  }
-  #overlay h2 {
-    font-size: 42px;
-    color: #ffeb3b;
-    text-shadow: 0 4px 10px rgba(0,0,0,0.6);
-    margin-bottom: 10px;
-  }
-  #overlay p {
-    font-size: 22px;
-    margin-bottom: 24px;
-    color: #e8f5e9;
-  }
-  #btn-restart {
-    background: linear-gradient(180deg, #ffca28, #f57c00);
-    color: #3e2723;
-    border: none;
-    padding: 14px 36px;
-    font-size: 20px;
-    font-weight: 800;
-    border-radius: 50px;
-    cursor: pointer;
-    box-shadow: 0 6px 0 #b34f00, 0 10px 20px rgba(0,0,0,0.4);
-    transition: transform 0.1s ease, box-shadow 0.1s ease;
-  }
-  #btn-restart:hover {
-    filter: brightness(1.06);
-  }
-  #btn-restart:active {
-    transform: translateY(4px);
-    box-shadow: 0 2px 0 #b34f00, 0 4px 10px rgba(0,0,0,0.4);
-  }
-  @media (max-width: 600px) {
-    #hud {
-      font-size: 13px;
-      padding: 8px 12px;
-    }
-    #overlay h2 { font-size: 32px; }
-    #overlay p { font-size: 18px; }
-  }
-</style>
-</head>
-<body>
-
-<div id="hud">
-  <div class="hud-item">🏆 Placar: <span id="score">0.0</span></div>
-  <div class="hud-item">🥇 Recorde: <span id="highscore">0.0</span></div>
-  <div class="hud-item">⚡ Velocidade: <span id="speed">1.0x</span></div>
-</div>
-
-<div id="canvas-container">
-  <canvas id="gameCanvas" width="900" height="540"></canvas>
-  <div id="overlay">
-    <h2>Fim de Jogo!</h2>
-    <p id="final-score">Pontuação final: 0.0</p>
-    <button id="btn-restart">🔄 Reiniciar</button>
-  </div>
-</div>
-
-<script>
-(() => {
-  const canvas = document.getElementById('gameCanvas');
-  const ctx = canvas.getContext('2d');
-  const scoreEl = document.getElementById('score');
-  const highScoreEl = document.getElementById('highscore');
-  const speedEl = document.getElementById('speed');
-  const overlay = document.getElementById('overlay');
-  const finalScoreEl = document.getElementById('final-score');
-  const btnRestart = document.getElementById('btn-restart');
-
-  const W = canvas.width;
-  const H = canvas.height;
-
-  // Catálogo de frutas variadas (1 ponto cada)
-  const FRUTAS = [
-    { nome: 'Maçã', cor: '#e53935', brilho: '#ff8a80', folha: '#43a047', emoji: '🍎' },
-    { nome: 'Morango', cor: '#d81b60', brilho: '#ff80ab', folha: '#2e7d32', emoji: '🍓' },
-    { nome: 'Laranja', cor: '#fb8c00', brilho: '#ffd180', folha: '#388e3c', emoji: '🍊' },
-    { nome: 'Melancia', cor: '#43a047', brilho: '#a5d6a7', folha: '#1b5e20', emoji: '🍉' },
-    { nome: 'Uva', cor: '#8e24aa', brilho: '#ea80fc', folha: '#43a047', emoji: '🍇' },
-    { nome: 'Cereja', cor: '#c62828', brilho: '#ff5252', folha: '#388e3c', emoji: '🍒' },
-    { nome: 'Pera', cor: '#c0ca33', brilho: '#f4ff81', folha: '#33691e', emoji: '🍐' },
-    { nome: 'Pêssego', cor: '#ff7043', brilho: '#ffab91', folha: '#2e7d32', emoji: '🍑' },
-    { nome: 'Tomate', cor: '#f4511e', brilho: '#ff9e80', folha: '#1b5e20', emoji: '🍅' }
-  ];
-
-  // Insetos (0.5 ponto cada)
-  const INSETOS = [
-    { nome: 'Joaninha', emoji: '🐞' },
-    { nome: 'Abelha', emoji: '🐝' },
-    { nome: 'Besouro', emoji: '🪲' },
-    { nome: 'Grilo', emoji: '🦗' },
-    { nome: 'Borboleta', emoji: '🦋' }
-  ];
-
-  // Detalhes decorativos da horta (gerados uma vez para manter FPS alto)
-  const plantasHorta = [];
-  for (let i = 0; i < 42; i++) {
-    plantasHorta.push({
-      x: 24 + Math.random() * (W - 48),
-      y: 24 + Math.random() * (H - 48),
-      r: 4 + Math.random() * 6,
-      tipo: Math.random() > 0.35 ? 'grama' : 'flor',
-      cor: Math.random() > 0.5 ? '#fff59d' : '#f8bbd0'
-    });
-  }
-
-  let snake = [];
-  let headX = W / 2;
-  let headY = H / 2;
-  let angle = 0;
-  let targetX = W / 2 + 120;
-  let targetY = H / 2;
-
-  let baseSpeed = 2.0; // Velocidade inicial pequena
-  let currentSpeed = baseSpeed;
-  let score = 0;
-  let highScore = Number(localStorage.getItem('cobrinha_horta_record') || 0);
-  let targetLength = 90; // Comprimento inicial em pixels
-  let gameOver = false;
-
-  let frutaAtual = null;
-  let insetoAtual = null;
-  let insetoTimer = 0;
-  let animTime = 0;
-
-  highScoreEl.textContent = highScore.toFixed(1);
-
-  function spawnItem(radius = 22) {
-    let x, y, valido = false;
-    let tentativas = 0;
-    while (!valido && tentativas < 60) {
-      x = 45 + Math.random() * (W - 90);
-      y = 45 + Math.random() * (H - 90);
-      valido = true;
-      for (let i = 0; i < snake.length; i += 6) {
-        const dx = snake[i].x - x;
-        const dy = snake[i].y - y;
-        if (Math.hypot(dx, dy) < radius + 24) {
-          valido = false;
-          break;
-        }
-      }
-      tentativas++;
-    }
-    return { x, y };
-  }
-
-  function gerarFruta() {
-    const pos = spawnItem(24);
-    const f = FRUTAS[Math.floor(Math.random() * FRUTAS.length)];
-    frutaAtual = { ...f, x: pos.x, y: pos.y, r: 17 };
-  }
-
-  function gerarInseto() {
-    const pos = spawnItem(20);
-    const ins = INSETOS[Math.floor(Math.random() * INSETOS.length)];
-    insetoAtual = {
-      ...ins,
-      x: pos.x,
-      y: pos.y,
-      r: 15,
-      vx: (Math.random() - 0.5) * 1.1,
-      vy: (Math.random() - 0.5) * 1.1
-    };
-    insetoTimer = 600; // Permanece ~10 segundos na tela
-  }
-
-  function resetGame() {
-    headX = W / 2;
-    headY = H / 2;
-    angle = 0;
-    targetX = headX + 120;
-    targetY = headY;
-    baseSpeed = 2.0;
-    currentSpeed = baseSpeed;
-    score = 0;
-    targetLength = 95;
-    gameOver = false;
-    snake = [];
-
-    for (let i = 0; i < 60; i++) {
-      snake.push({ x: headX - i * 1.8, y: headY });
-    }
-
-    gerarFruta();
-    insetoAtual = null;
-    insetoTimer = 180; // Primeiro inseto aparece após alguns segundos
-
-    updateHUD();
-    overlay.style.display = 'none';
-  }
-
-  function updateHUD() {
-    scoreEl.textContent = score.toFixed(1);
-    if (score > highScore) {
-      highScore = score;
-      localStorage.setItem('cobrinha_horta_record', highScore.toFixed(1));
-    }
-    highScoreEl.textContent = highScore.toFixed(1);
-    speedEl.textContent = (currentSpeed / baseSpeed).toFixed(2) + 'x';
-  }
-
-  // Controle por mouse e toque (mobile)
-  function atualizarAlvo(clientX, clientY) {
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = W / rect.width;
-    const scaleY = H / rect.height;
-    targetX = (clientX - rect.left) * scaleX;
-    targetY = (clientY - rect.top) * scaleY;
-  }
-
-  canvas.addEventListener('mousemove', (e) => {
-    if (!gameOver) atualizarAlvo(e.clientX, e.clientY);
-  });
-
-  canvas.addEventListener('touchstart', (e) => {
-    if (e.touches.length > 0 && !gameOver) {
-      atualizarAlvo(e.touches[0].clientX, e.touches[0].clientY);
-    }
-  }, { passive: true });
-
-  canvas.addEventListener('touchmove', (e) => {
-    if (e.touches.length > 0 && !gameOver) {
-      atualizarAlvo(e.touches[0].clientX, e.touches[0].clientY);
-      e.preventDefault();
-    }
-  }, { passive: false });
-
-  btnRestart.addEventListener('click', resetGame);
-
-  // Desenha o cenário de fundo com tema de Horta em perspectiva 3D
-  function desenharHorta() {
-    // Gramado base externo
-    const gradFundo = ctx.createLinearGradient(0, 0, 0, H);
-    gradFundo.addColorStop(0, '#558b2f');
-    gradFundo.addColorStop(1, '#33691e');
-    ctx.fillStyle = gradFundo;
-    ctx.fillRect(0, 0, W, H);
-
-    // Canteiros de terra em fileiras (efeito 3D com relevo e sombra)
-    const faixas = 5;
-    const margemY = 30;
-    const alturaFaixa = (H - margemY * 2) / faixas;
-
-    for (let i = 0; i < faixas; i++) {
-      const y = margemY + i * alturaFaixa + 8;
-      const h = alturaFaixa - 18;
-
-      // Sombra do canteiro
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
-      ctx.beginPath();
-      ctx.roundRect(22, y + 6, W - 44, h, 18);
-      ctx.fill();
-
-      // Terra fofa com gradiente 3D
-      const gradTerra = ctx.createLinearGradient(0, y, 0, y + h);
-      gradTerra.addColorStop(0, '#795548');
-      gradTerra.addColorStop(0.5, '#6d4c41');
-      gradTerra.addColorStop(1, '#4e342e');
-      ctx.fillStyle = gradTerra;
-      ctx.beginPath();
-      ctx.roundRect(20, y, W - 40, h, 16);
-      ctx.fill();
-
-      // Sulcos da terra (linhas de plantio)
-      ctx.strokeStyle = 'rgba(62, 39, 35, 0.45)';
-      ctx.lineWidth = 3;
-      for (let s = 1; s <= 2; s++) {
-        ctx.beginPath();
-        ctx.moveTo(42, y + (h / 3) * s);
-        ctx.lineTo(W - 42, y + (h / 3) * s);
-        ctx.stroke();
-      }
-    }
-
-    // Detalhes sutis de brotinhos e florzinhas da horta
-    plantasHorta.forEach(p => {
-      if (p.tipo === 'grama') {
-        ctx.fillStyle = 'rgba(139, 195, 74, 0.45)';
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.fillStyle = p.cor;
-        ctx.globalAlpha = 0.65;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.globalAlpha = 1;
-      }
-    });
-  }
-
-  function desenharItem3D(item, tamanhoEmoji, flutuacao = 0) {
-    // Sombra projetada no chão (efeito 3D)
-    ctx.fillStyle = 'rgba(0,0,0,0.32)';
-    ctx.beginPath();
-    ctx.ellipse(item.x, item.y + 14, item.r * 0.85, item.r * 0.4, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Brilho suave ao redor
-    const glow = ctx.createRadialGradient(item.x, item.y + flutuacao, 2, item.x, item.y + flutuacao, item.r * 1.45);
-    glow.addColorStop(0, 'rgba(255, 255, 255, 0.45)');
-    glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(item.x, item.y + flutuacao, item.r * 1.45, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Emoji da fruta / inseto
-    ctx.font = `${tamanhoEmoji}px "Segoe UI Emoji", "Apple Color Emoji", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(item.emoji, item.x, item.y + flutuacao);
-  }
-
-  function desenharCobrinha() {
-    // Desenha do rabo até a cabeça com efeito 3D cilíndrico
-    for (let i = snake.length - 1; i >= 0; i--) {
-      const seg = snake[i];
-      const progresso = i / Math.max(1, snake.length - 1);
-      const radius = 12 * (1 - progresso * 0.48) + 4;
-
-      // Sombra no solo
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
-      ctx.beginPath();
-      ctx.arc(seg.x + 3, seg.y + 5, radius, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Gradiente 3D do corpo
-      const grad = ctx.createRadialGradient(
-        seg.x - radius * 0.3,
-        seg.y - radius * 0.3,
-        radius * 0.15,
-        seg.x,
-        seg.y,
-        radius
-      );
-      if (i % 6 < 3) {
-        grad.addColorStop(0, '#c6ff00');
-        grad.addColorStop(0.5, '#64dd17');
-        grad.addColorStop(1, '#1b5e20');
-      } else {
-        grad.addColorStop(0, '#aeea00');
-        grad.addColorStop(0.5, '#43a047');
-        grad.addColorStop(1, '#0d3b12');
-      }
-
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(seg.x, seg.y, radius, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Cabeça da cobrinha com olhos e língua
-    const head = snake[0];
-    if (!head) return;
-
-    ctx.save();
-    ctx.translate(head.x, head.y);
-    ctx.rotate(angle);
-
-    // Língua animada
-    const lingua = Math.sin(animTime * 0.25) > 0.2 ? 9 : 4;
-    ctx.strokeStyle = '#ff1744';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(14, 0);
-    ctx.lineTo(14 + lingua, 0);
-    ctx.lineTo(18 + lingua, -3);
-    ctx.moveTo(14 + lingua, 0);
-    ctx.lineTo(18 + lingua, 3);
-    ctx.stroke();
-
-    // Cabeça 3D
-    const headGrad = ctx.createRadialGradient(-3, -4, 2, 0, 0, 16);
-    headGrad.addColorStop(0, '#eeff41');
-    headGrad.addColorStop(0.55, '#558b2f');
-    headGrad.addColorStop(1, '#1b5e20');
-    ctx.fillStyle = headGrad;
-    ctx.beginPath();
-    ctx.ellipse(2, 0, 16, 13, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Olhos
-    ctx.fillStyle = '#fff';
-    ctx.beginPath();
-    ctx.arc(7, -6, 4.2, 0, Math.PI * 2);
-    ctx.arc(7, 6, 4.2, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#111';
-    ctx.beginPath();
-    ctx.arc(8.5, -6, 2.2, 0, Math.PI * 2);
-    ctx.arc(8.5, 6, 2.2, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.restore();
-  }
-
-  function finalizarJogo() {
-    gameOver = true;
-    finalScoreEl.textContent = `Pontuação final: ${score.toFixed(1)} | Recorde: ${highScore.toFixed(1)}`;
-    overlay.style.display = 'flex';
-  }
-
-  function atualizar() {
-    if (gameOver) return;
-    animTime++;
-
-    // Suaviza o giro em direção ao ponteiro do mouse ou toque
-    const dx = targetX - headX;
-    const dy = targetY - headY;
-    const desiredAngle = Math.atan2(dy, dx);
-    let diff = desiredAngle - angle;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff < -Math.PI) diff += Math.PI * 2;
-    angle += diff * 0.14;
-
-    headX += Math.cos(angle) * currentSpeed;
-    headY += Math.sin(angle) * currentSpeed;
-
-    // Tela aberta sem obstáculos (atravessa as bordas e sai do outro lado)
-    if (headX < 0) headX = W;
-    if (headX > W) headX = 0;
-    if (headY < 0) headY = H;
-    if (headY > H) headY = 0;
-
-    // Evita distorção de segmento ao atravessar a borda
-    if (snake.length > 0 && Math.hypot(headX - snake[0].x, headY - snake[0].y) > W / 2) {
-      // Marca quebra de linha limpa na teletransportação
-      snake.unshift({ x: headX, y: headY });
-    } else {
-      snake.unshift({ x: headX, y: headY });
-    }
-
-    // Mantém o comprimento proporcional ao tamanho acumulado
-    const maxSegments = Math.floor(targetLength / Math.max(1.2, currentSpeed * 0.6));
-    while (snake.length > maxSegments) {
-      snake.pop();
-    }
-
-    // Colisão com o próprio corpo
-    const skip = Math.max(18, Math.floor(28 / Math.max(1, currentSpeed * 0.4)));
-    for (let i = skip; i < snake.length; i++) {
-      const s = snake[i];
-      const dist = Math.hypot(headX - s.x, headY - s.y);
-      if (dist < 11) {
-        finalizarJogo();
-        return;
-      }
-    }
-
-    // Colisão com a fruta (+1 ponto, aumenta tamanho e velocidade)
-    if (frutaAtual) {
-      const d = Math.hypot(headX - frutaAtual.x, headY - frutaAtual.y);
-      if (d < frutaAtual.r + 14) {
-        score += 1.0;
-        targetLength += 26;
-        currentSpeed += 0.16;
-        updateHUD();
-        gerarFruta();
-        // chance de aparecer um inseto ao comer fruta
-        if (!insetoAtual && Math.random() < 0.75) {
-          gerarInseto();
-        }
-      }
-    }
-
-    // Gerenciamento e colisão com o inseto (+0.5 ponto, aumenta tamanho)
-    if (insetoAtual) {
-      insetoAtual.x += insetoAtual.vx;
-      insetoAtual.y += insetoAtual.vy;
-      if (insetoAtual.x < 30 || insetoAtual.x > W - 30) insetoAtual.vx *= -1;
-      if (insetoAtual.y < 30 || insetoAtual.y > H - 30) insetoAtual.vy *= -1;
-
-      const dIns = Math.hypot(headX - insetoAtual.x, headY - insetoAtual.y);
-      if (dIns < insetoAtual.r + 14) {
-        score += 0.5;
-        targetLength += 14;
-        updateHUD();
-        insetoAtual = null;
-        insetoTimer = 260;
-      } else {
-        insetoTimer--;
-        if (insetoTimer <= 0) {
-          insetoAtual = null;
-          insetoTimer = 240;
-        }
-      }
-    } else {
-      insetoTimer--;
-      if (insetoTimer <= 0) {
-        gerarInseto();
-      }
-    }
-  }
-
-  function renderizar() {
-    desenharHorta();
-
-    const bob = Math.sin(animTime * 0.12) * 3;
-    if (frutaAtual) desenharItem3D(frutaAtual, 30, bob);
-    if (insetoAtual) desenharItem3D(insetoAtual, 26, Math.cos(animTime * 0.2) * 2.5);
-
-    desenharCobrinha();
-  }
-
-  function loop() {
-    atualizar();
-    renderizar();
-    requestAnimationFrame(loop);
-  }
-
-  resetGame();
-  loop();
-})();
-</script>
-</body>
-</html>
-"""
-
-# Renderiza o jogo em tela cheia responsiva
-components.html(jogo_html, height=630, scrolling=False)
-
-# Tabela de regras e pontuação usando Pandas
-with st.expander("📋 Regras do Jogo e Tabela de Pontuação", expanded=False):
-    regras_df = pd.DataFrame(
+GRID_COLS = 24
+GRID_ROWS = 18
+CELL_SIZE = 28
+BOARD_W = GRID_COLS * CELL_SIZE
+BOARD_H = GRID_ROWS * CELL_SIZE
+
+INITIAL_STEP_INTERVAL = 0.24  # Velocidade pequena no início (segundos por passo)
+MIN_STEP_INTERVAL = 0.065     # Limite máximo de velocidade
+SPEED_STEP_REDUCTION = 0.008  # Aceleração a cada fruta comida
+
+FRUITS = [
+    {"name": "Morango", "color": (225, 45, 75), "accent": (110, 200, 70), "points": 1.0},
+    {"name": "Maçã", "color": (215, 55, 45), "accent": (95, 165, 55), "points": 1.0},
+    {"name": "Laranja", "color": (245, 145, 25), "accent": (80, 175, 65), "points": 1.0},
+    {"name": "Mirtilo", "color": (65, 95, 215), "accent": (135, 165, 255), "points": 1.0},
+    {"name": "Pêssego", "color": (248, 165, 115), "accent": (215, 95, 85), "points": 1.0},
+]
+
+INSECT = {
+    "name": "Joaninha",
+    "body": (220, 35, 35),
+    "head": (30, 30, 35),
+    "spot": (25, 25, 30),
+    "wing": (255, 120, 120),
+    "points": 0.5,
+}
+
+DIRECTIONS: Dict[str, Tuple[int, int]] = {
+    "UP": (0, -1),
+    "DOWN": (0, 1),
+    "LEFT": (-1, 0),
+    "RIGHT": (1, 0),
+}
+
+OPPOSITE: Dict[str, str] = {
+    "UP": "DOWN",
+    "DOWN": "UP",
+    "LEFT": "RIGHT",
+    "RIGHT": "LEFT",
+}
+
+
+# ---------------------------------------------------------------------------
+# Síntese de efeitos sonoros (WAV em memória, sem arquivos externos)
+# ---------------------------------------------------------------------------
+@st.cache_data
+def generate_sfx_base64(effect: str) -> str:
+    sample_rate = 22050
+    buf = io.BytesIO()
+
+    if effect == "fruit":
+        duration = 0.14
+        freqs = (520.0, 780.0)
+    elif effect == "insect":
+        duration = 0.18
+        freqs = (660.0, 990.0)
+    elif effect == "turn":
+        duration = 0.04
+        freqs = (310.0, 340.0)
+    else:  # gameover
+        duration = 0.42
+        freqs = (320.0, 140.0)
+
+    total_samples = int(sample_rate * duration)
+    with wave.open(buf, "wb") as wav_file:
+        wav_file.setnchannels(1)
+        wav_file.setsampwidth(2)
+        wav_file.setframerate(sample_rate)
+
+        frames = bytearray()
+        for i in range(total_samples):
+            t = i / sample_rate
+            progress = i / max(1, total_samples - 1)
+            freq = freqs[0] + (freqs[1] - freqs[0]) * progress
+            envelope = (1.0 - progress) ** 1.4
+            wave_val = math.sin(2.0 * math.pi * freq * t)
+            if effect == "gameover":
+                wave_val = 0.7 * wave_val + 0.3 * math.sin(2.0 * math.pi * (freq * 0.5) * t)
+            sample = int(max(-1.0, min(1.0, wave_val * envelope * 0.45)) * 32767)
+            frames.extend(struct.pack("<h", sample))
+
+        wav_file.writeframes(bytes(frames))
+
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def play_sfx(effect: str, enabled: bool) -> None:
+    if not enabled:
+        return
+    b64 = generate_sfx_base64(effect)
+    st.session_state.last_sfx = {"id": time.time_ns(), "b64": b64}
+
+
+# ---------------------------------------------------------------------------
+# Estado inicial do jogo
+# ---------------------------------------------------------------------------
+def init_game_state(reset_history: bool = False) -> None:
+    center_x, center_y = GRID_COLS // 2, GRID_ROWS // 2
+    snake = [(center_x, center_y), (center_x - 1, center_y), (center_x - 2, center_y)]
+
+    st.session_state.snake = snake
+    st.session_state.direction = "RIGHT"
+    st.session_state.pending_growth = 0
+    st.session_state.score = 0.0
+    st.session_state.fruits_eaten = 0
+    st.session_state.insects_eaten = 0
+    st.session_state.step_interval = INITIAL_STEP_INTERVAL
+    st.session_state.last_step_time = time.time()
+    st.session_state.game_over = False
+    st.session_state.game_over_reason = ""
+    st.session_state.recorded_round = False
+
+    st.session_state.fruit = spawn_fruit(snake, None)
+    st.session_state.insect = None
+    st.session_state.insect_spawn_time = 0.0
+
+    if "sound_enabled" not in st.session_state:
+        st.session_state.sound_enabled = True
+    if "last_sfx" not in st.session_state:
+        st.session_state.last_sfx = None
+    if reset_history or "history_df" not in st.session_state:
+        st.session_state.history_df = pd.DataFrame(
+            columns=["Pontuação", "Frutas", "Insetos", "Velocidade (passos/s)"]
+        )
+
+
+def free_cells(snake: List[Tuple[int, int]], extra_occupied: Optional[Tuple[int, int]] = None) -> List[Tuple[int, int]]:
+    occupied = set(snake)
+    if extra_occupied is not None:
+        occupied.add(extra_occupied)
+    return [(x, y) for x in range(GRID_COLS) for y in range(GRID_ROWS) if (x, y) not in occupied]
+
+
+def spawn_fruit(snake: List[Tuple[int, int]], insect_pos: Optional[Tuple[int, int]]) -> Dict:
+    cells = free_cells(snake, insect_pos)
+    pos = random.choice(cells) if cells else (0, 0)
+    kind = random.choice(FRUITS)
+    return {"pos": pos, "kind": kind}
+
+
+def spawn_insect(snake: List[Tuple[int, int]], fruit_pos: Tuple[int, int]) -> Optional[Dict]:
+    cells = [c for c in free_cells(snake, fruit_pos) if c != fruit_pos]
+    if not cells:
+        return None
+    return {"pos": random.choice(cells), "born_at": time.time(), "ttl": 12.0}
+
+
+# ---------------------------------------------------------------------------
+# Direção via ponteiro do mouse / touch na tela
+# ---------------------------------------------------------------------------
+def steer_toward_pointer(pointer_x: float, pointer_y: float) -> None:
+    if st.session_state.game_over:
+        return
+    head_gx, head_gy = st.session_state.snake[0]
+    head_px = (head_gx + 0.5) * CELL_SIZE
+    head_py = (head_gy + 0.5) * CELL_SIZE
+
+    dx = pointer_x - head_px
+    dy = pointer_y - head_py
+
+    # Ignora deslocamentos mínimos em cima da própria cabeça
+    if math.hypot(dx, dy) < CELL_SIZE * 0.45:
+        return
+
+    if abs(dx) > abs(dy):
+        desired = "RIGHT" if dx > 0 else "LEFT"
+    else:
+        desired = "DOWN" if dy > 0 else "UP"
+
+    current = st.session_state.direction
+    if desired != current and desired != OPPOSITE[current]:
+        st.session_state.direction = desired
+        play_sfx("turn", st.session_state.sound_enabled)
+
+
+# ---------------------------------------------------------------------------
+# Atualização lógica de um passo da cobrinha
+# ---------------------------------------------------------------------------
+def step_game() -> None:
+    if st.session_state.game_over:
+        return
+
+    now = time.time()
+
+    # Expira inseto após alguns segundos para manter dinamismo
+    insect = st.session_state.insect
+    if insect is not None and (now - insect["born_at"]) > insect["ttl"]:
+        st.session_state.insect = None
+        insect = None
+
+    # Chance periódica de surgir um inseto na horta
+    if insect is None and random.random() < 0.14:
+        st.session_state.insect = spawn_insect(st.session_state.snake, st.session_state.fruit["pos"])
+        insect = st.session_state.insect
+
+    dx, dy = DIRECTIONS[st.session_state.direction]
+    head_x, head_y = st.session_state.snake[0]
+
+    # Sem obstáculos e bordas abertas (passa para o lado oposto sem bloquear)
+    new_head = ((head_x + dx) % GRID_COLS, (head_y + dy) % GRID_ROWS)
+
+    will_grow = st.session_state.pending_growth > 0
+    ate_fruit = new_head == st.session_state.fruit["pos"]
+    ate_insect = insect is not None and new_head == insect["pos"]
+
+    if ate_fruit or ate_insect:
+        will_grow = True
+
+    # Colisão com o próprio corpo encerra o jogo
+    body_to_check = st.session_state.snake if will_grow else st.session_state.snake[:-1]
+    if new_head in body_to_check:
+        st.session_state.game_over = True
+        st.session_state.game_over_reason = "A cobrinha colidiu com o próprio corpo!"
+        play_sfx("gameover", st.session_state.sound_enabled)
+        record_round_if_needed()
+        return
+
+    new_snake = [new_head] + st.session_state.snake
+    if st.session_state.pending_growth > 0:
+        st.session_state.pending_growth -= 1
+    elif not (ate_fruit or ate_insect):
+        new_snake.pop()
+
+    st.session_state.snake = new_snake
+
+    if ate_fruit:
+        pts = st.session_state.fruit["kind"]["points"]
+        st.session_state.score = round(st.session_state.score + pts, 1)
+        st.session_state.fruits_eaten += 1
+        st.session_state.pending_growth += 1
+        st.session_state.step_interval = max(
+            MIN_STEP_INTERVAL, st.session_state.step_interval - SPEED_STEP_REDUCTION
+        )
+        play_sfx("fruit", st.session_state.sound_enabled)
+        current_insect_pos = st.session_state.insect["pos"] if st.session_state.insect else None
+        st.session_state.fruit = spawn_fruit(new_snake, current_insect_pos)
+
+    if ate_insect:
+        st.session_state.score = round(st.session_state.score + INSECT["points"], 1)
+        st.session_state.insects_eaten += 1
+        st.session_state.pending_growth += 1
+        st.session_state.insect = None
+        play_sfx("insect", st.session_state.sound_enabled)
+
+
+def record_round_if_needed() -> None:
+    if st.session_state.recorded_round:
+        return
+    speed_cps = round(1.0 / max(0.01, st.session_state.step_interval), 2)
+    new_row = pd.DataFrame(
         [
-            {"Item": "🍓 Frutas Variadas (Maçã, Morango, Uva, etc.)", "Pontuação": "+1.0 ponto", "Efeito": "Aumenta tamanho e velocidade"},
-            {"Item": "🐞 Insetos (Joaninha, Abelha, Grilo, etc.)", "Pontuação": "+0.5 ponto", "Efeito": "Aumenta o tamanho da cobrinha"},
-            {"Item": "🐍 Colisão com o próprio corpo", "Pontuação": "Fim de Jogo", "Efeito": "Exibe o botão Reiniciar"},
-            {"Item": "🌱 Bordas da Horta", "Pontuação": "Sem obstáculos", "Efeito": "A cobrinha atravessa para o outro lado"},
+            {
+                "Pontuação": st.session_state.score,
+                "Frutas": st.session_state.fruits_eaten,
+                "Insetos": st.session_state.insects_eaten,
+                "Velocidade (passos/s)": speed_cps,
+            }
         ]
     )
-    st.dataframe(regras_df, use_container_width=True, hide_index=True)
+    st.session_state.history_df = pd.concat([new_row, st.session_state.history_df], ignore_index=True)
+    st.session_state.recorded_round = True
+
+
+# ---------------------------------------------------------------------------
+# Renderização com Pygame no cenário de Horta
+# ---------------------------------------------------------------------------
+@st.cache_resource
+def init_pygame_surface() -> pygame.Surface:
+    pygame.init()
+    return pygame.Surface((BOARD_W, BOARD_H))
+
+
+def render_garden_frame() -> str:
+    surf = init_pygame_surface()
+
+    # Fundo de horta: canteiros alternados de terra fofa e faixa de grama
+    for gy in range(GRID_ROWS):
+        for gx in range(GRID_COLS):
+            rect = pygame.Rect(gx * CELL_SIZE, gy * CELL_SIZE, CELL_SIZE, CELL_SIZE)
+            if gy % 3 == 0:
+                base_col = (72, 148, 62) if (gx + gy) % 2 == 0 else (64, 136, 55)
+            else:
+                base_col = (118, 82, 52) if (gx + gy) % 2 == 0 else (108, 74, 46)
+            pygame.draw.rect(surf, base_col, rect)
+
+            # Detalhes sutis de sulco/grama
+            if gy % 3 == 0:
+                pygame.draw.line(surf, (88, 168, 74), (rect.left + 5, rect.bottom - 5), (rect.left + 8, rect.bottom - 12), 2)
+            else:
+                pygame.draw.circle(surf, (92, 62, 38), (rect.left + 8, rect.top + 8), 2)
+                pygame.draw.circle(surf, (134, 96, 62), (rect.right - 9, rect.bottom - 8), 2)
+
+    # Borda decorativa de cerca/canteiro
+    pygame.draw.rect(surf, (82, 128, 52), pygame.Rect(0, 0, BOARD_W, BOARD_H), 4)
+
+    # Desenha fruta
+    fruit = st.session_state.fruit
+    fx, fy = fruit["pos"]
+    f_center = ((fx + 0.5) * CELL_SIZE, (fy + 0.5) * CELL_SIZE)
+    f_color = fruit["kind"]["color"]
+    a_color = fruit["kind"]["accent"]
+    pygame.draw.circle(surf, f_color, (int(f_center[0]), int(f_center[1]) + 2), CELL_SIZE // 2 - 4)
+    # Folhinha da fruta
+    pygame.draw.ellipse(surf, a_color, (int(f_center[0]), int(f_center[1]) - CELL_SIZE // 2 + 1, 10, 6))
+
+    # Desenha inseto (+0.5 pt)
+    insect = st.session_state.insect
+    if insect is not None:
+        ix, iy = insect["pos"]
+        icx = int((ix + 0.5) * CELL_SIZE)
+        icy = int((iy + 0.5) * CELL_SIZE)
+        r = CELL_SIZE // 2 - 4
+        pygame.draw.circle(surf, INSECT["body"], (icx, icy + 1), r)
+        pygame.draw.line(surf, INSECT["spot"], (icx, icy - r + 2), (icx, icy + r), 2)
+        pygame.draw.circle(surf, INSECT["spot"], (icx - 4, icy), 2)
+        pygame.draw.circle(surf, INSECT["spot"], (icx + 4, icy + 2), 2)
+        pygame.draw.circle(surf, INSECT["head"], (icx, icy - r + 1), 4)
+
+    # Desenha cobrinha
+    snake = st.session_state.snake
+    for idx, (sx, sy) in enumerate(snake):
+        cx = int((sx + 0.5) * CELL_SIZE)
+        cy = int((sy + 0.5) * CELL_SIZE)
+        radius = CELL_SIZE // 2 - (2 if idx == 0 else 3)
+        seg_color = (42, 168, 92) if idx == 0 else (68, 196, 114)
+        pygame.draw.circle(surf, seg_color, (cx, cy), radius)
+        pygame.draw.circle(surf, (25, 115, 62), (cx, cy), radius, 2)
+
+        if idx == 0:
+            dx, dy = DIRECTIONS[st.session_state.direction]
+            eye_offset_x = dy * 4 + dx * 4
+            eye_offset_y = -dx * 4 + dy * 4
+            pygame.draw.circle(surf, (255, 255, 255), (cx + eye_offset_x, cy + eye_offset_y), 3)
+            pygame.draw.circle(surf, (20, 20, 20), (cx + eye_offset_x, cy + eye_offset_y), 1)
+
+    png_bytes = io.BytesIO()
+    pygame.image.save(surf, png_bytes, "PNG")
+    return base64.b64encode(png_bytes.getvalue()).decode("ascii")
+
+
+# ---------------------------------------------------------------------------
+# Interface Streamlit + Controle por Ponteiro / Mouse / Touch
+# ---------------------------------------------------------------------------
+if "snake" not in st.session_state:
+    init_game_state()
+
+# Loop de passo enquanto o jogo está ativo
+if not st.session_state.game_over:
+    now = time.time()
+    if (now - st.session_state.last_step_time) >= st.session_state.step_interval:
+        st.session_state.last_step_time = now
+        step_game()
+
+st.title("🍓 Cobrinha na Horta")
+st.caption("Mova o mouse ou toque na tela sobre a horta para guiar a cobrinha. Frutas = +1 pt (e aceleram) | Insetos = +0,5 pt.")
+
+# Placar e controles superiores
+c1, c2, c3, c4 = st.columns([2, 1, 1, 1])
+with c1:
+    st.metric("Placar", f"{st.session_state.score:.1f} pts")
+with c2:
+    st.metric("Frutas", st.session_state.fruits_eaten)
+with c3:
+    st.metric("Insetos", st.session_state.insects_eaten)
+with c4:
+    vel_atual = round(1.0 / max(0.01, st.session_state.step_interval), 1)
+    st.metric("Velocidade", f"{vel_atual}x")
+
+top_bar_left, top_bar_right = st.columns([2, 1])
+with top_bar_left:
+    st.session_state.sound_enabled = st.toggle("🔊 Efeitos de som", value=st.session_state.sound_enabled)
+with top_bar_right:
+    if st.button("🔄 Reiniciar", use_container_width=True):
+        init_game_state()
+        st.rerun()
+
+# Reproduz efeito sonoro mais recente via HTML5 audio
+if st.session_state.last_sfx is not None:
+    sfx_id = st.session_state.last_sfx["id"]
+    sfx_b64 = st.session_state.last_sfx["b64"]
+    components.html(
+        f"""
+        <audio id="sfx_{sfx_id}" autoplay>
+            <source src="data:audio/wav;base64,{sfx_b64}" type="audio/wav" />
+        </audio>
+        <script>
+            const a = document.getElementById("sfx_{sfx_id}");
+            if (a) {{ a.play().catch(() => {{}}); }}
+        </script>
+        """,
+        height=0,
+    )
+    st.session_state.last_sfx = None
+
+frame_b64 = render_garden_frame()
+
+# Área interativa com ponteiro do mouse e touch
+pointer_html = f"""
+<div id="garden-wrap" style="display:flex; flex-direction:column; align-items:center; touch-action:none; user-select:none;">
+    <canvas id="garden-canvas" width="{BOARD_W}" height="{BOARD_H}"
+        style="width:100%; max-width:{BOARD_W}px; height:auto; border-radius:12px; box-shadow:0 8px 24px rgba(0,0,0,0.22); cursor:crosshair; touch-action:none;">
+    </canvas>
+    <div id="dir-badge" style="margin-top:8px; font-family:sans-serif; font-size:13px; color:#3b522c;">
+        Sentido atual: <b>{st.session_state.direction}</b> — arraste ou mova o ponteiro sobre a horta
+    </div>
+</div>
+<script>
+(function() {{
+    const canvas = document.getElementById("garden-canvas");
+    const ctx = canvas.getContext("2d");
+    const img = new Image();
+    img.src = "data:image/png;base64,{frame_b64}";
+    img.onload = () => {{
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    }};
+
+    function sendPointer(clientX, clientY) {{
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        const px = (clientX - rect.left) * scaleX;
+        const py = (clientY - rect.top) * scaleY;
+
+        // Atualiza URL query param sem recarregar a página bruscamente
+        const url = new URL(window.parent.location);
+        url.searchParams.set("px", Math.round(px));
+        url.searchParams.set("py", Math.round(py));
+        url.searchParams.set("pt", Date.now());
+        window.parent.history.replaceState({{}}, "", url);
+    }}
+
+    canvas.addEventListener("pointermove", (e) => {{
+        sendPointer(e.clientX, e.clientY);
+    }}, {{ passive: true }});
+
+    canvas.addEventListener("pointerdown", (e) => {{
+        sendPointer(e.clientX, e.clientY);
+    }}, {{ passive: true }});
+
+    canvas.addEventListener("touchmove", (e) => {{
+        if (e.touches && e.touches.length > 0) {{
+            sendPointer(e.touches[0].clientX, e.touches[0].clientY);
+        }}
+    }}, {{ passive: true }});
+}})();
+</script>
+"""
+
+components.html(pointer_html, height=BOARD_H + 46)
+
+# Lê coordenadas do ponteiro enviadas via query params quando disponíveis
+q_params = st.query_params
+if "px" in q_params and "py" in q_params and "pt" in q_params:
+    try:
+        px_val = float(q_params["px"])
+        py_val = float(q_params["py"])
+        pt_val = str(q_params["pt"])
+        if st.session_state.get("last_pointer_ts") != pt_val:
+            st.session_state.last_pointer_ts = pt_val
+            steer_toward_pointer(px_val, py_val)
+    except ValueError:
+        pass
+
+# Tela de Fim de Jogo com botão de reiniciar
+if st.session_state.game_over:
+    st.error(f"**Fim do Jogo!** {st.session_state.game_over_reason} — Pontuação final: **{st.session_state.score:.1f}**.")
+    if st.button("▶️ Reiniciar Partida", type="primary", use_container_width=True):
+        init_game_state()
+        st.rerun()
+
+# Tabela de histórico usando pandas
+if not st.session_state.history_df.empty:
+    st.subheader("📊 Histórico da Sessão")
+    st.dataframe(st.session_state.history_df, use_container_width=True, hide_index=True)
+
+# Avança o loop enquanto o jogo estiver rodando
+if not st.session_state.game_over:
+    time.sleep(min(0.08, st.session_state.step_interval / 2.5))
+    st.rerun()
