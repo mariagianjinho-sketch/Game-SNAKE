@@ -32,22 +32,19 @@ st.markdown("""
 
 st.title("🐍 Cobrinha na Horta 3D")
 st.markdown(
-    '<p class="subtitle">Controle com o <b>Mouse</b> (PC) ou <b>Toque na Tela</b> (Mobile) • Coma frutas, desvie dos insetos e não bata em si mesmo!</p>',
+    '<p class="subtitle">Controle com o <b>Mouse</b> (PC) ou <b>Toque na Tela</b> (Mobile) • Coma frutas e os insetos que surgem na horta, e não bata em si mesmo!</p>',
     unsafe_allow_html=True
 )
 
-# Estado da sessão com Pandas para registrar placares/referências (pode ser expandido)
-if "tabela_frutas" not in st.session_state:
-    st.session_state.tabela_frutas = pd.DataFrame([
-        {"Fruta": "🍎 Maçã", "Pontos": 1, "Efeito": "Aumenta tamanho e velocidade"},
-        {"Fruta": "🍓 Morango", "Pontos": 1, "Efeito": "Aumenta tamanho e velocidade"},
-        {"Fruta": "🍊 Laranja", "Pontos": 1, "Efeito": "Aumenta tamanho e velocidade"},
-        {"Fruta": "🍇 Uva", "Pontos": 1, "Efeito": "Aumenta tamanho e velocidade"},
-        {"Fruta": "🍉 Melancia", "Pontos": 1, "Efeito": "Aumenta tamanho e velocidade"},
-        {"Fruta": "🐞 Joaninha / 🐝 Abelha", "Pontos": "Fim de Jogo", "Efeito": "Obstáculo móvel - Desvie!"},
+# Tabela de referência gerada com Pandas
+if "tabela_itens" not in st.session_state:
+    st.session_state.tabela_itens = pd.DataFrame([
+        {"Item": "🍎🍓🍊🍇🍉🍐🍒🥝 Frutas Variadas", "Pontos": "+1 ponto", "Efeito": "Aumenta tamanho, acelera e faz surgir um inseto"},
+        {"Item": "🐛🦋🐌🪲 Insetos da Horta", "Pontos": "+1 ponto", "Efeito": "Comestível! Aumenta o tamanho da cobrinha"},
+        {"Item": "🐍 Colisão no próprio corpo", "Pontos": "Fim de Jogo", "Efeito": "Encerra a partida e exibe o botão Reiniciar"},
     ])
 
-# Código do jogo embutido (Canvas 2D com sombreamento/iluminação estilo 3D + Touch/Mouse)
+# Código do jogo embutido (Canvas com sombreamento/iluminação estilo 3D + Mouse e Touch)
 game_html = """
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -82,8 +79,10 @@ game_html = """
     padding: 10px 20px;
     border-radius: 14px 14px 0 0;
     box-shadow: 0 4px 10px rgba(0,0,0,0.2);
-    font-size: 1.1rem;
+    font-size: 1.05rem;
     font-weight: bold;
+    gap: 8px;
+    flex-wrap: wrap;
   }
   .badge {
     background: rgba(255,255,255,0.2);
@@ -110,7 +109,7 @@ game_html = """
   #overlay {
     position: absolute;
     inset: 0;
-    background: rgba(27, 45, 20, 0.78);
+    background: rgba(27, 45, 20, 0.8);
     backdrop-filter: blur(4px);
     display: none;
     flex-direction: column;
@@ -121,13 +120,13 @@ game_html = """
     padding: 20px;
   }
   #overlay h2 {
-    font-size: 2.6rem;
+    font-size: 2.5rem;
     margin: 0 0 10px 0;
     color: #ffeb3b;
     text-shadow: 2px 4px 0px #b71c1c;
   }
   #overlay p {
-    font-size: 1.3rem;
+    font-size: 1.25rem;
     margin: 6px 0 22px 0;
   }
   #restartBtn {
@@ -153,16 +152,16 @@ game_html = """
 <div id="hud">
   <div>🏆 Placar: <span id="scoreVal" class="badge">0</span></div>
   <div>⚡ Velocidade: <span id="speedVal" class="badge">1.0x</span></div>
-  <div>🐞 Insetos: <span id="bugVal" class="badge">0</span></div>
+  <div>🐛 Insetos: <span id="bugVal" class="badge">0</span></div>
 </div>
 
 <div id="game-container">
   <canvas id="gameCanvas" width="800" height="520"></canvas>
   <div id="overlay">
     <h2>Fim de Jogo!</h2>
-    <p id="finalReason">Você colidiu!</p>
+    <p id="finalReason">A cobrinha colidiu com ela mesma!</p>
     <p>Placar final: <strong id="finalScore">0</strong> pontos</p>
-    <button id="restartBtn">🔄 Reiniciar Jogo</button>
+    <button id="restartBtn">🔄 Reiniciar</button>
   </div>
 </div>
 
@@ -177,7 +176,6 @@ const finalScore = document.getElementById('finalScore');
 const finalReason = document.getElementById('finalReason');
 const restartBtn = document.getElementById('restartBtn');
 
-// Configurações da horta (cenário de fundo pré-renderizado para performance)
 const W = canvas.width;
 const H = canvas.height;
 const bgCanvas = document.createElement('canvas');
@@ -186,11 +184,11 @@ bgCanvas.height = H;
 const bgCtx = bgCanvas.getContext('2d');
 
 function drawGardenBackground() {
-  // Base de terra / grama
+  // Gramado base da horta
   bgCtx.fillStyle = '#558b2f';
   bgCtx.fillRect(0, 0, W, H);
 
-  // Canteiros de terra em fileiras (efeito 3D com relevo e sombra)
+  // Canteiros de horta com relevo e sombra estilo 3D
   const beds = [
     { x: 40, y: 40, w: 330, h: 120 },
     { x: 430, y: 40, w: 330, h: 120 },
@@ -201,25 +199,21 @@ function drawGardenBackground() {
   ];
 
   beds.forEach(b => {
-    // Sombra do canteiro
     bgCtx.fillStyle = 'rgba(0, 0, 0, 0.25)';
     bgCtx.beginPath();
     bgCtx.roundRect(b.x + 6, b.y + 8, b.w, b.h, 14);
     bgCtx.fill();
 
-    // Borda de madeira do canteiro
     bgCtx.fillStyle = '#8d6e63';
     bgCtx.beginPath();
     bgCtx.roundRect(b.x, b.y, b.w, b.h, 12);
     bgCtx.fill();
 
-    // Terra fofa escura
     bgCtx.fillStyle = '#5d4037';
     bgCtx.beginPath();
     bgCtx.roundRect(b.x + 8, b.y + 8, b.w - 16, b.h - 16, 8);
     bgCtx.fill();
 
-    // Sulcos na terra
     bgCtx.strokeStyle = '#4e342e';
     bgCtx.lineWidth = 6;
     for (let row = b.y + 28; row < b.y + b.h - 16; row += 26) {
@@ -228,7 +222,6 @@ function drawGardenBackground() {
       bgCtx.lineTo(b.x + b.w - 20, row);
       bgCtx.stroke();
 
-      // Brotinhos verdes decorativos (sem colisão)
       for (let col = b.x + 42; col < b.x + b.w - 30; col += 55) {
         bgCtx.fillStyle = '#7cb342';
         bgCtx.beginPath();
@@ -239,9 +232,9 @@ function drawGardenBackground() {
     }
   });
 
-  // Folhas e tufos de grama nos corredores
+  // Detalhes de vegetação na horta
   bgCtx.fillStyle = '#689f38';
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 65; i++) {
     const gx = Math.random() * W;
     const gy = Math.random() * H;
     bgCtx.beginPath();
@@ -252,14 +245,13 @@ function drawGardenBackground() {
 
 drawGardenBackground();
 
-// Variáveis do jogo
 const FRUITS = ['🍎', '🍓', '🍊', '🍇', '🍉', '🍐', '🍒', '🥝'];
-const BUGS = ['🐝', '🐞', '🪲', '🦟'];
+const BUGS = ['🐛', '🦋', '🐌', '🪲'];
 
 let snake = [];
 let snakeLength = 22;
-let speed = 2.0; // Começa devagar
-let baseSpeed = 2.0;
+let baseSpeed = 1.9; // Velocidade pequena no início
+let speed = baseSpeed;
 let angle = 0;
 let targetAngle = 0;
 let pointer = { x: W / 2 + 100, y: H / 2 };
@@ -285,7 +277,7 @@ function initGame() {
   angle = 0;
   targetAngle = 0;
   pointer = { x: startX + 120, y: startY };
-  bugs = []; // Tela abre sem obstáculos!
+  bugs = []; // Tela abre sem obstáculos/insetos
 
   spawnFruit();
   updateHUD();
@@ -307,17 +299,16 @@ function spawnFruit() {
 }
 
 function spawnBug() {
-  // Garante que o inseto não nasça em cima da cabeça da cobra
-  let bx, by, dist;
   const head = snake[0];
+  let bx, by, dist;
   do {
     bx = 40 + Math.random() * (W - 80);
     by = 40 + Math.random() * (H - 80);
     dist = Math.hypot(bx - head.x, by - head.y);
-  } while (dist < 180);
+  } while (dist < 110);
 
   const bAngle = Math.random() * Math.PI * 2;
-  const bSpeed = 1.1 + Math.random() * 1.1;
+  const bSpeed = 0.8 + Math.random() * 0.8;
 
   bugs.push({
     x: bx,
@@ -325,7 +316,7 @@ function spawnBug() {
     vx: Math.cos(bAngle) * bSpeed,
     vy: Math.sin(bAngle) * bSpeed,
     emoji: BUGS[Math.floor(Math.random() * BUGS.length)],
-    radius: 15,
+    radius: 16,
     wobble: Math.random() * 10
   });
 }
@@ -336,7 +327,6 @@ function updateHUD() {
   bugVal.textContent = bugs.length;
 }
 
-// Captura de ponteiro (Mouse e Touch Mobile)
 function updatePointer(clientX, clientY) {
   const rect = canvas.getBoundingClientRect();
   const scaleX = W / rect.width;
@@ -378,66 +368,61 @@ function update() {
   const dx = pointer.x - head.x;
   const dy = pointer.y - head.y;
 
-  // Só altera direção se o ponteiro estiver um pouco afastado
   if (Math.hypot(dx, dy) > 8) {
     targetAngle = Math.atan2(dy, dx);
   }
 
-  // Suavização da curva (efeito natural de cobrinha)
   let diff = targetAngle - angle;
   while (diff < -Math.PI) diff += Math.PI * 2;
   while (diff > Math.PI) diff -= Math.PI * 2;
   angle += diff * 0.14;
 
-  // Nova posição da cabeça
   let newX = head.x + Math.cos(angle) * speed;
   let newY = head.y + Math.sin(angle) * speed;
 
-  // Atravessa bordas suavemente (wrap-around) para focar em não colidir consigo mesmo
   if (newX < 0) newX = W;
   if (newX > W) newX = 0;
   if (newY < 0) newY = H;
   if (newY > H) newY = 0;
 
   snake.unshift({ x: newX, y: newY });
-
   while (snake.length > snakeLength) {
     snake.pop();
   }
 
-  // Colisão com a fruta
+  // Comer fruta: +1 ponto, aumenta tamanho, aumenta velocidade e faz surgir um inseto
   if (fruit) {
     fruit.pulse += 0.1;
     const distFruit = Math.hypot(newX - fruit.x, newY - fruit.y);
     if (distFruit < fruit.radius + 14) {
       score += 1;
-      snakeLength += 10; // Cresce a cobrinha
-      speed = Math.min(baseSpeed + score * 0.18, 6.5); // Aumenta velocidade gradualmente
-      spawnBug(); // Aparece um inseto para desviar
+      snakeLength += 12;
+      speed = Math.min(baseSpeed + score * 0.16, 6.2);
+      spawnBug();
       spawnFruit();
       updateHUD();
     }
   }
 
-  // Movimento e colisão com insetos
-  for (let i = 0; i < bugs.length; i++) {
+  // Mover e comer insetos: aumentam o tamanho da cobrinha (e somam +1 ponto)
+  for (let i = bugs.length - 1; i >= 0; i--) {
     const b = bugs[i];
-    b.wobble += 0.15;
-    b.x += b.vx + Math.sin(b.wobble) * 0.6;
-    b.y += b.vy + Math.cos(b.wobble) * 0.6;
+    b.wobble += 0.14;
+    b.x += b.vx + Math.sin(b.wobble) * 0.5;
+    b.y += b.vy + Math.cos(b.wobble) * 0.5;
 
-    // Rebater nas bordas da horta
-    if (b.x < 20 || b.x > W - 20) b.vx *= -1;
-    if (b.y < 20 || b.y > H - 20) b.vy *= -1;
+    if (b.x < 24 || b.x > W - 24) b.vx *= -1;
+    if (b.y < 24 || b.y > H - 24) b.vy *= -1;
 
-    // Colisão com a cabeça da cobrinha
-    if (Math.hypot(newX - b.x, newY - b.y) < b.radius + 10) {
-      endGame(`Você esbarrou em um inseto (${b.emoji})!`);
-      return;
+    if (Math.hypot(newX - b.x, newY - b.y) < b.radius + 13) {
+      score += 1;
+      snakeLength += 14; // Cresce ainda mais ao comer o inseto
+      bugs.splice(i, 1);
+      updateHUD();
     }
   }
 
-  // Autocolisão (pula os primeiros segmentos próximos da cabeça e evita falsos positivos no wrap)
+  // Encerrar ao colidir com ela mesma
   for (let i = 18; i < snake.length; i++) {
     const seg = snake[i];
     const distSelf = Math.hypot(newX - seg.x, newY - seg.y);
@@ -449,10 +434,8 @@ function update() {
 }
 
 function draw() {
-  // Fundo da horta
   ctx.drawImage(bgCanvas, 0, 0);
 
-  // Sombra projetada da fruta (efeito 3D)
   if (fruit) {
     const scale = 1 + Math.sin(fruit.pulse) * 0.08;
     ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
@@ -470,7 +453,6 @@ function draw() {
     ctx.restore();
   }
 
-  // Insetos (obstáculos móveis)
   bugs.forEach(b => {
     ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
     ctx.beginPath();
@@ -483,19 +465,16 @@ function draw() {
     ctx.fillText(b.emoji, b.x, b.y);
   });
 
-  // Corpo da cobrinha em estilo 3D (sombras + gradiente esférico)
   for (let i = snake.length - 1; i >= 0; i--) {
     const seg = snake[i];
     const isHead = (i === 0);
     const radius = isHead ? 13 : Math.max(7, 12 - (i / snake.length) * 4);
 
-    // Sombra do segmento
     ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
     ctx.beginPath();
     ctx.arc(seg.x + 3, seg.y + 5, radius, 0, Math.PI * 2);
     ctx.fill();
 
-    // Gradiente radial para efeito esférico 3D
     const grad = ctx.createRadialGradient(
       seg.x - radius * 0.35,
       seg.y - radius * 0.35,
@@ -524,7 +503,6 @@ function draw() {
     ctx.arc(seg.x, seg.y, radius, 0, Math.PI * 2);
     ctx.fill();
 
-    // Olhos na cabeça
     if (isHead) {
       const eyeOffsetX = Math.cos(angle + 0.6) * 6;
       const eyeOffsetY = Math.sin(angle + 0.6) * 6;
@@ -554,7 +532,6 @@ function loop() {
   }
 }
 
-// Inicia automaticamente
 initGame();
 </script>
 </body>
@@ -564,4 +541,4 @@ initGame();
 components.html(game_html, height=620, scrolling=False)
 
 with st.expander("📋 Guia da Horta (Tabela gerada com Pandas)"):
-    st.dataframe(st.session_state.tabela_frutas, use_container_width=True, hide_index=True)
+    st.dataframe(st.session_state.tabela_itens, use_container_width=True, hide_index=True)
