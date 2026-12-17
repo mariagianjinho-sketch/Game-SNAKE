@@ -2,3 +2,4 @@ streamlit
 pygame-ce
 pandas
 numpy
+mp3
