@@ -30,15 +30,18 @@ st.markdown("""
 
 st.title("🐍 Cobrinha na Horta 3D")
 st.markdown(
-    '<p class="subtitle">Controle com o <b>Mouse</b> (PC) ou <b>Toque na Tela</b> (Mobile) • Coma frutas e insetos (com som de <b>"nhac"</b>!) e não bata em si mesmo!</p>',
+    '<p class="subtitle">Controle com o <b>Mouse</b> (PC) ou <b>Toque na Tela</b> (Mobile) • Coma frutas, desvie dos insetos e não bata em si mesmo!</p>',
     unsafe_allow_html=True
 )
 
-if "tabela_itens" not in st.session_state:
-    st.session_state.tabela_itens = pd.DataFrame([
-        {"Item": "🍎🍓🍊🍇🍉🍐🍒🥝 Frutas Variadas", "Pontos": "+1 ponto", "Efeito": "Faz 'nhac!', aumenta tamanho, acelera e faz surgir um inseto"},
-        {"Item": "🐛🦋🐌🪲 Insetos da Horta", "Pontos": "+1 ponto", "Efeito": "Faz 'nhac!' e aumenta o tamanho da cobrinha"},
-        {"Item": "🐍 Colisão no próprio corpo", "Pontos": "Fim de Jogo", "Efeito": "Toca som de fim de jogo, encerra a partida e exibe o botão Reiniciar"},
+if "tabela_frutas" not in st.session_state:
+    st.session_state.tabela_frutas = pd.DataFrame([
+        {"Fruta": "🍎 Maçã", "Pontos": 1, "Efeito": "Aumenta tamanho e velocidade + surge um inseto"},
+        {"Fruta": "🍓 Morango", "Pontos": 1, "Efeito": "Aumenta tamanho e velocidade + surge um inseto"},
+        {"Fruta": "🍊 Laranja", "Pontos": 1, "Efeito": "Aumenta tamanho e velocidade + surge um inseto"},
+        {"Fruta": "🍇 Uva", "Pontos": 1, "Efeito": "Aumenta tamanho e velocidade + surge um inseto"},
+        {"Fruta": "🍉 Melancia", "Pontos": 1, "Efeito": "Aumenta tamanho e velocidade + surge um inseto"},
+        {"Fruta": "🐞 Joaninha / 🐝 Abelha", "Pontos": "Fim de Jogo", "Efeito": "Obstáculo móvel - Desvie!"},
     ])
 
 game_html = """
@@ -75,7 +78,7 @@ game_html = """
     padding: 10px 20px;
     border-radius: 14px 14px 0 0;
     box-shadow: 0 4px 10px rgba(0,0,0,0.2);
-    font-size: 1.05rem;
+    font-size: 1.1rem;
     font-weight: bold;
     gap: 8px;
     flex-wrap: wrap;
@@ -84,16 +87,6 @@ game_html = """
     background: rgba(255,255,255,0.2);
     padding: 4px 12px;
     border-radius: 20px;
-  }
-  #soundBtn {
-    background: rgba(255,255,255,0.22);
-    color: #fff;
-    border: 1px solid rgba(255,255,255,0.4);
-    border-radius: 20px;
-    padding: 4px 12px;
-    font-size: 0.95rem;
-    font-weight: bold;
-    cursor: pointer;
   }
   #game-container {
     position: relative;
@@ -115,7 +108,7 @@ game_html = """
   #overlay {
     position: absolute;
     inset: 0;
-    background: rgba(27, 45, 20, 0.8);
+    background: rgba(27, 45, 20, 0.78);
     display: none;
     flex-direction: column;
     align-items: center;
@@ -125,13 +118,13 @@ game_html = """
     padding: 20px;
   }
   #overlay h2 {
-    font-size: 2.5rem;
+    font-size: 2.6rem;
     margin: 0 0 10px 0;
     color: #ffeb3b;
     text-shadow: 2px 4px 0px #b71c1c;
   }
   #overlay p {
-    font-size: 1.25rem;
+    font-size: 1.3rem;
     margin: 6px 0 22px 0;
   }
   #restartBtn {
@@ -144,6 +137,11 @@ game_html = """
     border-radius: 50px;
     cursor: pointer;
     box-shadow: 0 6px 0 #e65100, 0 10px 20px rgba(0,0,0,0.35);
+    transition: transform 0.1s, box-shadow 0.1s;
+  }
+  #restartBtn:active {
+    transform: translateY(4px);
+    box-shadow: 0 2px 0 #e65100;
   }
 </style>
 </head>
@@ -152,17 +150,16 @@ game_html = """
 <div id="hud">
   <div>🏆 Placar: <span id="scoreVal" class="badge">0</span></div>
   <div>⚡ Velocidade: <span id="speedVal" class="badge">1.0x</span></div>
-  <div>🐛 Insetos: <span id="bugVal" class="badge">0</span></div>
-  <button id="soundBtn" type="button">🔊 Som: Ligado</button>
+  <div>🐞 Insetos: <span id="bugVal" class="badge">0</span></div>
 </div>
 
 <div id="game-container">
   <canvas id="gameCanvas" width="800" height="520"></canvas>
   <div id="overlay">
     <h2>Fim de Jogo!</h2>
-    <p id="finalReason">A cobrinha colidiu com ela mesma!</p>
+    <p id="finalReason">Você colidiu!</p>
     <p>Placar final: <strong id="finalScore">0</strong> pontos</p>
-    <button id="restartBtn" type="button">🔄 Reiniciar</button>
+    <button id="restartBtn" type="button">🔄 Reiniciar Jogo</button>
   </div>
 </div>
 
@@ -177,9 +174,7 @@ game_html = """
   const finalScore = document.getElementById('finalScore');
   const finalReason = document.getElementById('finalReason');
   const restartBtn = document.getElementById('restartBtn');
-  const soundBtn = document.getElementById('soundBtn');
 
-  // Helper compatível com qualquer navegador para retângulos arredondados
   function drawRoundedRect(targetCtx, x, y, w, h, r) {
     const radius = Math.min(r, w / 2, h / 2);
     targetCtx.beginPath();
@@ -191,99 +186,6 @@ game_html = """
     targetCtx.closePath();
   }
 
-  // --- Áudio ---
-  let audioCtx = null;
-  let soundEnabled = true;
-
-  function unlockAudio() {
-    try {
-      if (!audioCtx) {
-        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-        if (AudioContextClass) {
-          audioCtx = new AudioContextClass();
-        }
-      }
-      if (audioCtx && audioCtx.state === 'suspended') {
-        audioCtx.resume().catch(() => {});
-      }
-    } catch (e) {}
-  }
-
-  function playNhacSound() {
-    if (!soundEnabled) return;
-    unlockAudio();
-    if (!audioCtx) return;
-
-    try {
-      const now = audioCtx.currentTime;
-
-      const osc1 = audioCtx.createOscillator();
-      const gain1 = audioCtx.createGain();
-      osc1.type = 'triangle';
-      osc1.frequency.setValueAtTime(520, now);
-      osc1.frequency.exponentialRampToValueAtTime(180, now + 0.08);
-      gain1.gain.setValueAtTime(0.32, now);
-      gain1.gain.exponentialRampToValueAtTime(0.01, now + 0.09);
-      osc1.connect(gain1);
-      gain1.connect(audioCtx.destination);
-      osc1.start(now);
-      osc1.stop(now + 0.09);
-
-      const osc2 = audioCtx.createOscillator();
-      const gain2 = audioCtx.createGain();
-      osc2.type = 'sine';
-      osc2.frequency.setValueAtTime(340, now + 0.06);
-      osc2.frequency.exponentialRampToValueAtTime(640, now + 0.13);
-      osc2.frequency.exponentialRampToValueAtTime(220, now + 0.21);
-      gain2.gain.setValueAtTime(0.28, now + 0.06);
-      gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-      osc2.connect(gain2);
-      gain2.connect(audioCtx.destination);
-      osc2.start(now + 0.06);
-      osc2.stop(now + 0.22);
-    } catch (e) {}
-  }
-
-  function playGameOverSound() {
-    if (!soundEnabled) return;
-    unlockAudio();
-    if (!audioCtx) return;
-
-    try {
-      const now = audioCtx.currentTime;
-      const notes = [
-        { freq: 392.00, start: 0.00, dur: 0.14 },
-        { freq: 349.23, start: 0.14, dur: 0.14 },
-        { freq: 311.13, start: 0.28, dur: 0.14 },
-        { freq: 261.63, start: 0.42, dur: 0.36 }
-      ];
-
-      notes.forEach(n => {
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(n.freq, now + n.start);
-        osc.frequency.exponentialRampToValueAtTime(n.freq * 0.92, now + n.start + n.dur);
-
-        gain.gain.setValueAtTime(0.001, now + n.start);
-        gain.gain.linearRampToValueAtTime(0.20, now + n.start + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + n.start + n.dur);
-
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start(now + n.start);
-        osc.stop(now + n.start + n.dur + 0.02);
-      });
-    } catch (e) {}
-  }
-
-  soundBtn.addEventListener('click', () => {
-    soundEnabled = !soundEnabled;
-    soundBtn.textContent = soundEnabled ? '🔊 Som: Ligado' : '🔇 Som: Desligado';
-    if (soundEnabled) unlockAudio();
-  });
-
-  // --- Cenário de Horta ---
   const W = canvas.width;
   const H = canvas.height;
   const bgCanvas = document.createElement('canvas');
@@ -336,7 +238,7 @@ game_html = """
     });
 
     bgCtx.fillStyle = '#689f38';
-    for (let i = 0; i < 65; i++) {
+    for (let i = 0; i < 60; i++) {
       const gx = Math.random() * W;
       const gy = Math.random() * H;
       bgCtx.beginPath();
@@ -348,11 +250,11 @@ game_html = """
   drawGardenBackground();
 
   const FRUITS = ['🍎', '🍓', '🍊', '🍇', '🍉', '🍐', '🍒', '🥝'];
-  const BUGS = ['🐛', '🦋', '🐌', '🪲'];
+  const BUGS = ['🐞', '🐝', '🪲', '🦟'];
 
   let snake = [];
   let snakeLength = 22;
-  let baseSpeed = 1.9;
+  let baseSpeed = 2.0;
   let speed = baseSpeed;
   let angle = 0;
   let targetAngle = 0;
@@ -360,53 +262,8 @@ game_html = """
   let score = 0;
   let fruit = null;
   let bugs = [];
-  let popups = [];
   let gameOver = false;
   let animId = null;
-
-  function spawnPopup(x, y, text = 'NHAC!') {
-    popups.push({ x, y, text, life: 1.0, vy: -1.4 });
-  }
-
-  function spawnFruit() {
-    const margin = 40;
-    fruit = {
-      x: margin + Math.random() * (W - margin * 2),
-      y: margin + Math.random() * (H - margin * 2),
-      emoji: FRUITS[Math.floor(Math.random() * FRUITS.length)],
-      radius: 18,
-      pulse: 0
-    };
-  }
-
-  function spawnBug() {
-    const head = snake[0];
-    let bx, by, dist;
-    do {
-      bx = 40 + Math.random() * (W - 80);
-      by = 40 + Math.random() * (H - 80);
-      dist = Math.hypot(bx - head.x, by - head.y);
-    } while (dist < 110);
-
-    const bAngle = Math.random() * Math.PI * 2;
-    const bSpeed = 0.8 + Math.random() * 0.8;
-
-    bugs.push({
-      x: bx,
-      y: by,
-      vx: Math.cos(bAngle) * bSpeed,
-      vy: Math.sin(bAngle) * bSpeed,
-      emoji: BUGS[Math.floor(Math.random() * BUGS.length)],
-      radius: 16,
-      wobble: Math.random() * 10
-    });
-  }
-
-  function updateHUD() {
-    scoreVal.textContent = score;
-    speedVal.textContent = (speed / baseSpeed).toFixed(1) + 'x';
-    bugVal.textContent = bugs.length;
-  }
 
   function initGame() {
     gameOver = false;
@@ -414,7 +271,6 @@ game_html = """
     speed = baseSpeed;
     snakeLength = 22;
     snake = [];
-    popups = [];
     const startX = W / 2;
     const startY = H / 2;
 
@@ -435,8 +291,47 @@ game_html = """
     loop();
   }
 
+  function spawnFruit() {
+    const margin = 40;
+    fruit = {
+      x: margin + Math.random() * (W - margin * 2),
+      y: margin + Math.random() * (H - margin * 2),
+      emoji: FRUITS[Math.floor(Math.random() * FRUITS.length)],
+      radius: 18,
+      pulse: 0
+    };
+  }
+
+  function spawnBug() {
+    let bx, by, dist;
+    const head = snake[0];
+    do {
+      bx = 40 + Math.random() * (W - 80);
+      by = 40 + Math.random() * (H - 80);
+      dist = Math.hypot(bx - head.x, by - head.y);
+    } while (dist < 180);
+
+    const bAngle = Math.random() * Math.PI * 2;
+    const bSpeed = 1.1 + Math.random() * 1.1;
+
+    bugs.push({
+      x: bx,
+      y: by,
+      vx: Math.cos(bAngle) * bSpeed,
+      vy: Math.sin(bAngle) * bSpeed,
+      emoji: BUGS[Math.floor(Math.random() * BUGS.length)],
+      radius: 15,
+      wobble: Math.random() * 10
+    });
+  }
+
+  function updateHUD() {
+    scoreVal.textContent = score;
+    speedVal.textContent = (speed / baseSpeed).toFixed(1) + 'x';
+    bugVal.textContent = bugs.length;
+  }
+
   function updatePointer(clientX, clientY) {
-    unlockAudio();
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const scaleX = W / rect.width;
@@ -445,8 +340,9 @@ game_html = """
     pointer.y = (clientY - rect.top) * scaleY;
   }
 
-  canvas.addEventListener('mousedown', e => updatePointer(e.clientX, e.clientY));
-  canvas.addEventListener('mousemove', e => updatePointer(e.clientX, e.clientY));
+  canvas.addEventListener('mousemove', e => {
+    updatePointer(e.clientX, e.clientY);
+  });
 
   canvas.addEventListener('touchstart', e => {
     if (e.touches && e.touches.length > 0) {
@@ -461,15 +357,11 @@ game_html = """
     }
   }, { passive: false });
 
-  restartBtn.addEventListener('click', () => {
-    unlockAudio();
-    initGame();
-  });
+  restartBtn.addEventListener('click', initGame);
 
   function endGame(reason) {
     if (gameOver) return;
     gameOver = true;
-    playGameOverSound();
     finalReason.textContent = reason;
     finalScore.textContent = score;
     overlay.style.display = 'flex';
@@ -500,6 +392,7 @@ game_html = """
     if (newY > H) newY = 0;
 
     snake.unshift({ x: newX, y: newY });
+
     while (snake.length > snakeLength) {
       snake.pop();
     }
@@ -508,45 +401,34 @@ game_html = """
       fruit.pulse += 0.1;
       const distFruit = Math.hypot(newX - fruit.x, newY - fruit.y);
       if (distFruit < fruit.radius + 14) {
-        playNhacSound();
-        spawnPopup(fruit.x, fruit.y - 10, 'NHAC!');
         score += 1;
-        snakeLength += 12;
-        speed = Math.min(baseSpeed + score * 0.16, 6.2);
+        snakeLength += 10;
+        speed = Math.min(baseSpeed + score * 0.18, 6.5);
         spawnBug();
         spawnFruit();
         updateHUD();
       }
     }
 
-    for (let i = bugs.length - 1; i >= 0; i--) {
+    for (let i = 0; i < bugs.length; i++) {
       const b = bugs[i];
-      b.wobble += 0.14;
-      b.x += b.vx + Math.sin(b.wobble) * 0.5;
-      b.y += b.vy + Math.cos(b.wobble) * 0.5;
+      b.wobble += 0.15;
+      b.x += b.vx + Math.sin(b.wobble) * 0.6;
+      b.y += b.vy + Math.cos(b.wobble) * 0.6;
 
-      if (b.x < 24 || b.x > W - 24) b.vx *= -1;
-      if (b.y < 24 || b.y > H - 24) b.vy *= -1;
+      if (b.x < 20 || b.x > W - 20) b.vx *= -1;
+      if (b.y < 20 || b.y > H - 20) b.vy *= -1;
 
-      if (Math.hypot(newX - b.x, newY - b.y) < b.radius + 13) {
-        playNhacSound();
-        spawnPopup(b.x, b.y - 10, 'NHAC!');
-        score += 1;
-        snakeLength += 14;
-        bugs.splice(i, 1);
-        updateHUD();
+      if (Math.hypot(newX - b.x, newY - b.y) < b.radius + 10) {
+        endGame(`Você esbarrou em um inseto (${b.emoji})!`);
+        return;
       }
-    }
-
-    for (let i = popups.length - 1; i >= 0; i--) {
-      popups[i].y += popups[i].vy;
-      popups[i].life -= 0.025;
-      if (popups[i].life <= 0) popups.splice(i, 1);
     }
 
     for (let i = 18; i < snake.length; i++) {
       const seg = snake[i];
-      if (Math.hypot(newX - seg.x, newY - seg.y) < 11) {
+      const distSelf = Math.hypot(newX - seg.x, newY - seg.y);
+      if (distSelf < 11) {
         endGame('A cobrinha colidiu com ela mesma!');
         return;
       }
@@ -642,19 +524,6 @@ game_html = """
         ctx.fill();
       }
     }
-
-    popups.forEach(p => {
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, p.life);
-      ctx.font = 'bold 20px Segoe UI, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = '#3e2723';
-      ctx.strokeText(p.text, p.x, p.y);
-      ctx.fillStyle = '#ffeb3b';
-      ctx.fillText(p.text, p.x, p.y);
-      ctx.restore();
-    });
   }
 
   function loop() {
@@ -675,4 +544,4 @@ game_html = """
 components.html(game_html, height=620, scrolling=False)
 
 with st.expander("📋 Guia da Horta (Tabela gerada com Pandas)"):
-    st.dataframe(st.session_state.tabela_itens, hide_index=True)
+    st.dataframe(st.session_state.tabela_frutas, hide_index=True)
