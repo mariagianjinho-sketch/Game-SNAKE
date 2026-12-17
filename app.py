@@ -36,12 +36,12 @@ st.markdown(
 
 if "tabela_frutas" not in st.session_state:
     st.session_state.tabela_frutas = pd.DataFrame([
-        {"Fruta": "🍎 Maçã", "Pontos": 1, "Efeito": "Aumenta tamanho e velocidade + surge um inseto"},
-        {"Fruta": "🍓 Morango", "Pontos": 1, "Efeito": "Aumenta tamanho e velocidade + surge um inseto"},
-        {"Fruta": "🍊 Laranja", "Pontos": 1, "Efeito": "Aumenta tamanho e velocidade + surge um inseto"},
-        {"Fruta": "🍇 Uva", "Pontos": 1, "Efeito": "Aumenta tamanho e velocidade + surge um inseto"},
-        {"Fruta": "🍉 Melancia", "Pontos": 1, "Efeito": "Aumenta tamanho e velocidade + surge um inseto"},
-        {"Fruta": "🐞 Joaninha / 🐝 Abelha", "Pontos": "Fim de Jogo", "Efeito": "Obstáculo móvel - Desvie!"},
+        {"Fruta": "🍎 Maçã", "Pontos": 1, "Efeito": "Faz 'nhac!', aumenta tamanho e velocidade + surge um inseto"},
+        {"Fruta": "🍓 Morango", "Pontos": 1, "Efeito": "Faz 'nhac!', aumenta tamanho e velocidade + surge um inseto"},
+        {"Fruta": "🍊 Laranja", "Pontos": 1, "Efeito": "Faz 'nhac!', aumenta tamanho e velocidade + surge um inseto"},
+        {"Fruta": "🍇 Uva", "Pontos": 1, "Efeito": "Faz 'nhac!', aumenta tamanho e velocidade + surge um inseto"},
+        {"Fruta": "🍉 Melancia", "Pontos": 1, "Efeito": "Faz 'nhac!', aumenta tamanho e velocidade + surge um inseto"},
+        {"Fruta": "🐞 Joaninha / 🐝 Abelha", "Pontos": "Fim de Jogo", "Efeito": "Obstáculo móvel - Desvie! Toca som de fim de jogo"},
     ])
 
 game_html = """
@@ -78,7 +78,7 @@ game_html = """
     padding: 10px 20px;
     border-radius: 14px 14px 0 0;
     box-shadow: 0 4px 10px rgba(0,0,0,0.2);
-    font-size: 1.1rem;
+    font-size: 1.05rem;
     font-weight: bold;
     gap: 8px;
     flex-wrap: wrap;
@@ -87,6 +87,19 @@ game_html = """
     background: rgba(255,255,255,0.2);
     padding: 4px 12px;
     border-radius: 20px;
+  }
+  #soundBtn {
+    background: rgba(255,255,255,0.22);
+    color: #fff;
+    border: 1px solid rgba(255,255,255,0.4);
+    border-radius: 20px;
+    padding: 4px 12px;
+    font-size: 0.95rem;
+    font-weight: bold;
+    cursor: pointer;
+  }
+  #soundBtn:hover {
+    background: rgba(255,255,255,0.35);
   }
   #game-container {
     position: relative;
@@ -151,6 +164,7 @@ game_html = """
   <div>🏆 Placar: <span id="scoreVal" class="badge">0</span></div>
   <div>⚡ Velocidade: <span id="speedVal" class="badge">1.0x</span></div>
   <div>🐞 Insetos: <span id="bugVal" class="badge">0</span></div>
+  <button id="soundBtn" type="button">🔊 Som: Ligado</button>
 </div>
 
 <div id="game-container">
@@ -174,6 +188,7 @@ game_html = """
   const finalScore = document.getElementById('finalScore');
   const finalReason = document.getElementById('finalReason');
   const restartBtn = document.getElementById('restartBtn');
+  const soundBtn = document.getElementById('soundBtn');
 
   function drawRoundedRect(targetCtx, x, y, w, h, r) {
     const radius = Math.min(r, w / 2, h / 2);
@@ -186,6 +201,99 @@ game_html = """
     targetCtx.closePath();
   }
 
+  // --- Efeitos Sonoros ("Nhac!" e "Fim de Jogo") ---
+  let audioCtx = null;
+  let soundEnabled = true;
+
+  function unlockAudio() {
+    try {
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) {
+          audioCtx = new AudioContextClass();
+        }
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+    } catch (e) {}
+  }
+
+  function playNhacSound() {
+    if (!soundEnabled) return;
+    unlockAudio();
+    if (!audioCtx) return;
+
+    try {
+      const now = audioCtx.currentTime;
+
+      const osc1 = audioCtx.createOscillator();
+      const gain1 = audioCtx.createGain();
+      osc1.type = 'triangle';
+      osc1.frequency.setValueAtTime(520, now);
+      osc1.frequency.exponentialRampToValueAtTime(180, now + 0.08);
+      gain1.gain.setValueAtTime(0.32, now);
+      gain1.gain.exponentialRampToValueAtTime(0.01, now + 0.09);
+      osc1.connect(gain1);
+      gain1.connect(audioCtx.destination);
+      osc1.start(now);
+      osc1.stop(now + 0.09);
+
+      const osc2 = audioCtx.createOscillator();
+      const gain2 = audioCtx.createGain();
+      osc2.type = 'sine';
+      osc2.frequency.setValueAtTime(340, now + 0.06);
+      osc2.frequency.exponentialRampToValueAtTime(640, now + 0.13);
+      osc2.frequency.exponentialRampToValueAtTime(220, now + 0.21);
+      gain2.gain.setValueAtTime(0.28, now + 0.06);
+      gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      osc2.connect(gain2);
+      gain2.connect(audioCtx.destination);
+      osc2.start(now + 0.06);
+      osc2.stop(now + 0.22);
+    } catch (e) {}
+  }
+
+  function playGameOverSound() {
+    if (!soundEnabled) return;
+    unlockAudio();
+    if (!audioCtx) return;
+
+    try {
+      const now = audioCtx.currentTime;
+      const notes = [
+        { freq: 392.00, start: 0.00, dur: 0.14 },
+        { freq: 349.23, start: 0.14, dur: 0.14 },
+        { freq: 311.13, start: 0.28, dur: 0.14 },
+        { freq: 261.63, start: 0.42, dur: 0.36 }
+      ];
+
+      notes.forEach(n => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(n.freq, now + n.start);
+        osc.frequency.exponentialRampToValueAtTime(n.freq * 0.92, now + n.start + n.dur);
+
+        gain.gain.setValueAtTime(0.001, now + n.start);
+        gain.gain.linearRampToValueAtTime(0.20, now + n.start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + n.start + n.dur);
+
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now + n.start);
+        osc.stop(now + n.start + n.dur + 0.02);
+      });
+    } catch (e) {}
+  }
+
+  soundBtn.addEventListener('click', () => {
+    soundEnabled = !soundEnabled;
+    soundBtn.textContent = soundEnabled ? '🔊 Som: Ligado' : '🔇 Som: Desligado';
+    if (soundEnabled) unlockAudio();
+  });
+
+  // --- Cenário de Horta ---
   const W = canvas.width;
   const H = canvas.height;
   const bgCanvas = document.createElement('canvas');
@@ -262,8 +370,13 @@ game_html = """
   let score = 0;
   let fruit = null;
   let bugs = [];
+  let popups = [];
   let gameOver = false;
   let animId = null;
+
+  function spawnPopup(x, y, text = 'NHAC!') {
+    popups.push({ x, y, text, life: 1.0, vy: -1.4 });
+  }
 
   function initGame() {
     gameOver = false;
@@ -271,6 +384,7 @@ game_html = """
     speed = baseSpeed;
     snakeLength = 22;
     snake = [];
+    popups = [];
     const startX = W / 2;
     const startY = H / 2;
 
@@ -332,6 +446,7 @@ game_html = """
   }
 
   function updatePointer(clientX, clientY) {
+    unlockAudio();
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const scaleX = W / rect.width;
@@ -339,6 +454,10 @@ game_html = """
     pointer.x = (clientX - rect.left) * scaleX;
     pointer.y = (clientY - rect.top) * scaleY;
   }
+
+  canvas.addEventListener('mousedown', e => {
+    updatePointer(e.clientX, e.clientY);
+  });
 
   canvas.addEventListener('mousemove', e => {
     updatePointer(e.clientX, e.clientY);
@@ -357,11 +476,15 @@ game_html = """
     }
   }, { passive: false });
 
-  restartBtn.addEventListener('click', initGame);
+  restartBtn.addEventListener('click', () => {
+    unlockAudio();
+    initGame();
+  });
 
   function endGame(reason) {
     if (gameOver) return;
     gameOver = true;
+    playGameOverSound();
     finalReason.textContent = reason;
     finalScore.textContent = score;
     overlay.style.display = 'flex';
@@ -401,6 +524,8 @@ game_html = """
       fruit.pulse += 0.1;
       const distFruit = Math.hypot(newX - fruit.x, newY - fruit.y);
       if (distFruit < fruit.radius + 14) {
+        playNhacSound();
+        spawnPopup(fruit.x, fruit.y - 10, 'NHAC!');
         score += 1;
         snakeLength += 10;
         speed = Math.min(baseSpeed + score * 0.18, 6.5);
@@ -423,6 +548,12 @@ game_html = """
         endGame(`Você esbarrou em um inseto (${b.emoji})!`);
         return;
       }
+    }
+
+    for (let i = popups.length - 1; i >= 0; i--) {
+      popups[i].y += popups[i].vy;
+      popups[i].life -= 0.025;
+      if (popups[i].life <= 0) popups.splice(i, 1);
     }
 
     for (let i = 18; i < snake.length; i++) {
@@ -524,6 +655,19 @@ game_html = """
         ctx.fill();
       }
     }
+
+    popups.forEach(p => {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, p.life);
+      ctx.font = 'bold 20px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#3e2723';
+      ctx.strokeText(p.text, p.x, p.y);
+      ctx.fillStyle = '#ffeb3b';
+      ctx.fillText(p.text, p.x, p.y);
+      ctx.restore();
+    });
   }
 
   function loop() {
