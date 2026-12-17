@@ -41,10 +41,10 @@ if "tabela_itens" not in st.session_state:
     st.session_state.tabela_itens = pd.DataFrame([
         {"Item": "🍎🍓🍊🍇🍉🍐🍒🥝 Frutas Variadas", "Pontos": "+1 ponto", "Efeito": "Faz 'nhac!', aumenta tamanho, acelera e faz surgir um inseto"},
         {"Item": "🐛🦋🐌🪲 Insetos da Horta", "Pontos": "+1 ponto", "Efeito": "Faz 'nhac!' e aumenta o tamanho da cobrinha"},
-        {"Item": "🐍 Colisão no próprio corpo", "Pontos": "Fim de Jogo", "Efeito": "Encerra a partida e exibe o botão Reiniciar"},
+        {"Item": "🐍 Colisão no próprio corpo", "Pontos": "Fim de Jogo", "Efeito": "Toca som de fim de jogo, encerra a partida e exibe o botão Reiniciar"},
     ])
 
-# Código do jogo embutido (Canvas com sombreamento/iluminação estilo 3D + Mouse/Touch + Som Web Audio)
+# Código do jogo embutido (Canvas com sombreamento/iluminação estilo 3D + Mouse/Touch + Sons Web Audio)
 game_html = """
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -191,7 +191,7 @@ const finalReason = document.getElementById('finalReason');
 const restartBtn = document.getElementById('restartBtn');
 const soundBtn = document.getElementById('soundBtn');
 
-// --- Motor de Áudio ("Nhac!") com Web Audio API ---
+// --- Motor de Áudio ("Nhac!" e "Fim de Jogo") com Web Audio API ---
 let audioCtx = null;
 let soundEnabled = true;
 
@@ -240,6 +240,37 @@ function playNhacSound() {
   gain2.connect(audioCtx.destination);
   osc2.start(now + 0.06);
   osc2.stop(now + 0.22);
+}
+
+function playGameOverSound() {
+  if (!soundEnabled) return;
+  unlockAudio();
+  if (!audioCtx) return;
+
+  const now = audioCtx.currentTime;
+  const notes = [
+    { freq: 392.00, start: 0.00, dur: 0.14 }, // G4
+    { freq: 349.23, start: 0.14, dur: 0.14 }, // F4
+    { freq: 311.13, start: 0.28, dur: 0.14 }, // Eb4
+    { freq: 261.63, start: 0.42, dur: 0.36 }  // C4 descendente
+  ];
+
+  notes.forEach(n => {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(n.freq, now + n.start);
+    osc.frequency.exponentialRampToValueAtTime(n.freq * 0.92, now + n.start + n.dur);
+
+    gain.gain.setValueAtTime(0.001, now + n.start);
+    gain.gain.linearRampToValueAtTime(0.20, now + n.start + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + n.start + n.dur);
+
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now + n.start);
+    osc.stop(now + n.start + n.dur + 0.02);
+  });
 }
 
 soundBtn.addEventListener('click', () => {
@@ -442,7 +473,9 @@ restartBtn.addEventListener('click', () => {
 });
 
 function endGame(reason) {
+  if (gameOver) return;
   gameOver = true;
+  playGameOverSound();
   finalReason.textContent = reason;
   finalScore.textContent = score;
   overlay.style.display = 'flex';
