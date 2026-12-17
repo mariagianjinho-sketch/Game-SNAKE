@@ -32,19 +32,19 @@ st.markdown("""
 
 st.title("🐍 Cobrinha na Horta 3D")
 st.markdown(
-    '<p class="subtitle">Controle com o <b>Mouse</b> (PC) ou <b>Toque na Tela</b> (Mobile) • Coma frutas e os insetos que surgem na horta, e não bata em si mesmo!</p>',
+    '<p class="subtitle">Controle com o <b>Mouse</b> (PC) ou <b>Toque na Tela</b> (Mobile) • Coma frutas e insetos (com som de <b>"nhac"</b>!) e não bata em si mesmo!</p>',
     unsafe_allow_html=True
 )
 
 # Tabela de referência gerada com Pandas
 if "tabela_itens" not in st.session_state:
     st.session_state.tabela_itens = pd.DataFrame([
-        {"Item": "🍎🍓🍊🍇🍉🍐🍒🥝 Frutas Variadas", "Pontos": "+1 ponto", "Efeito": "Aumenta tamanho, acelera e faz surgir um inseto"},
-        {"Item": "🐛🦋🐌🪲 Insetos da Horta", "Pontos": "+1 ponto", "Efeito": "Comestível! Aumenta o tamanho da cobrinha"},
+        {"Item": "🍎🍓🍊🍇🍉🍐🍒🥝 Frutas Variadas", "Pontos": "+1 ponto", "Efeito": "Faz 'nhac!', aumenta tamanho, acelera e faz surgir um inseto"},
+        {"Item": "🐛🦋🐌🪲 Insetos da Horta", "Pontos": "+1 ponto", "Efeito": "Faz 'nhac!' e aumenta o tamanho da cobrinha"},
         {"Item": "🐍 Colisão no próprio corpo", "Pontos": "Fim de Jogo", "Efeito": "Encerra a partida e exibe o botão Reiniciar"},
     ])
 
-# Código do jogo embutido (Canvas com sombreamento/iluminação estilo 3D + Mouse e Touch)
+# Código do jogo embutido (Canvas com sombreamento/iluminação estilo 3D + Mouse/Touch + Som Web Audio)
 game_html = """
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -88,6 +88,19 @@ game_html = """
     background: rgba(255,255,255,0.2);
     padding: 4px 12px;
     border-radius: 20px;
+  }
+  #soundBtn {
+    background: rgba(255,255,255,0.22);
+    color: #fff;
+    border: 1px solid rgba(255,255,255,0.4);
+    border-radius: 20px;
+    padding: 4px 12px;
+    font-size: 0.95rem;
+    font-weight: bold;
+    cursor: pointer;
+  }
+  #soundBtn:hover {
+    background: rgba(255,255,255,0.35);
   }
   #game-container {
     position: relative;
@@ -153,6 +166,7 @@ game_html = """
   <div>🏆 Placar: <span id="scoreVal" class="badge">0</span></div>
   <div>⚡ Velocidade: <span id="speedVal" class="badge">1.0x</span></div>
   <div>🐛 Insetos: <span id="bugVal" class="badge">0</span></div>
+  <button id="soundBtn">🔊 Som: Ligado</button>
 </div>
 
 <div id="game-container">
@@ -175,7 +189,78 @@ const bugVal = document.getElementById('bugVal');
 const finalScore = document.getElementById('finalScore');
 const finalReason = document.getElementById('finalReason');
 const restartBtn = document.getElementById('restartBtn');
+const soundBtn = document.getElementById('soundBtn');
 
+// --- Motor de Áudio ("Nhac!") com Web Audio API ---
+let audioCtx = null;
+let soundEnabled = true;
+
+function unlockAudio() {
+  if (!audioCtx) {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (AudioContext) {
+      audioCtx = new AudioContext();
+    }
+  }
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume();
+  }
+}
+
+function playNhacSound() {
+  if (!soundEnabled) return;
+  unlockAudio();
+  if (!audioCtx) return;
+
+  const now = audioCtx.currentTime;
+
+  // Parte 1: Estalo da mordida ("nh-")
+  const osc1 = audioCtx.createOscillator();
+  const gain1 = audioCtx.createGain();
+  osc1.type = 'triangle';
+  osc1.frequency.setValueAtTime(520, now);
+  osc1.frequency.exponentialRampToValueAtTime(180, now + 0.08);
+  gain1.gain.setValueAtTime(0.32, now);
+  gain1.gain.exponentialRampToValueAtTime(0.01, now + 0.09);
+  osc1.connect(gain1);
+  gain1.connect(audioCtx.destination);
+  osc1.start(now);
+  osc1.stop(now + 0.09);
+
+  // Parte 2: Fechamento da mordida ("-ac!")
+  const osc2 = audioCtx.createOscillator();
+  const gain2 = audioCtx.createGain();
+  osc2.type = 'sine';
+  osc2.frequency.setValueAtTime(340, now + 0.06);
+  osc2.frequency.exponentialRampToValueAtTime(640, now + 0.13);
+  osc2.frequency.exponentialRampToValueAtTime(220, now + 0.21);
+  gain2.gain.setValueAtTime(0.28, now + 0.06);
+  gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+  osc2.connect(gain2);
+  gain2.connect(audioCtx.destination);
+  osc2.start(now + 0.06);
+  osc2.stop(now + 0.22);
+}
+
+soundBtn.addEventListener('click', () => {
+  soundEnabled = !soundEnabled;
+  soundBtn.textContent = soundEnabled ? '🔊 Som: Ligado' : '🔇 Som: Desligado';
+  if (soundEnabled) unlockAudio();
+});
+
+// Efeito visual flutuante "NHAC!" na tela
+let popups = [];
+function spawnPopup(x, y, text = 'NHAC!') {
+  popups.push({
+    x,
+    y,
+    text,
+    life: 1.0,
+    vy: -1.4
+  });
+}
+
+// --- Cenário de Horta ---
 const W = canvas.width;
 const H = canvas.height;
 const bgCanvas = document.createElement('canvas');
@@ -184,11 +269,9 @@ bgCanvas.height = H;
 const bgCtx = bgCanvas.getContext('2d');
 
 function drawGardenBackground() {
-  // Gramado base da horta
   bgCtx.fillStyle = '#558b2f';
   bgCtx.fillRect(0, 0, W, H);
 
-  // Canteiros de horta com relevo e sombra estilo 3D
   const beds = [
     { x: 40, y: 40, w: 330, h: 120 },
     { x: 430, y: 40, w: 330, h: 120 },
@@ -232,7 +315,6 @@ function drawGardenBackground() {
     }
   });
 
-  // Detalhes de vegetação na horta
   bgCtx.fillStyle = '#689f38';
   for (let i = 0; i < 65; i++) {
     const gx = Math.random() * W;
@@ -245,12 +327,13 @@ function drawGardenBackground() {
 
 drawGardenBackground();
 
+// --- Variáveis do Jogo ---
 const FRUITS = ['🍎', '🍓', '🍊', '🍇', '🍉', '🍐', '🍒', '🥝'];
 const BUGS = ['🐛', '🦋', '🐌', '🪲'];
 
 let snake = [];
 let snakeLength = 22;
-let baseSpeed = 1.9; // Velocidade pequena no início
+let baseSpeed = 1.9;
 let speed = baseSpeed;
 let angle = 0;
 let targetAngle = 0;
@@ -267,6 +350,7 @@ function initGame() {
   speed = baseSpeed;
   snakeLength = 22;
   snake = [];
+  popups = [];
   const startX = W / 2;
   const startY = H / 2;
 
@@ -277,7 +361,7 @@ function initGame() {
   angle = 0;
   targetAngle = 0;
   pointer = { x: startX + 120, y: startY };
-  bugs = []; // Tela abre sem obstáculos/insetos
+  bugs = [];
 
   spawnFruit();
   updateHUD();
@@ -328,6 +412,7 @@ function updateHUD() {
 }
 
 function updatePointer(clientX, clientY) {
+  unlockAudio();
   const rect = canvas.getBoundingClientRect();
   const scaleX = W / rect.width;
   const scaleY = H / rect.height;
@@ -335,9 +420,8 @@ function updatePointer(clientX, clientY) {
   pointer.y = (clientY - rect.top) * scaleY;
 }
 
-canvas.addEventListener('mousemove', e => {
-  updatePointer(e.clientX, e.clientY);
-});
+canvas.addEventListener('mousedown', e => updatePointer(e.clientX, e.clientY));
+canvas.addEventListener('mousemove', e => updatePointer(e.clientX, e.clientY));
 
 canvas.addEventListener('touchstart', e => {
   if (e.touches.length > 0) {
@@ -352,7 +436,10 @@ canvas.addEventListener('touchmove', e => {
   }
 }, { passive: false });
 
-restartBtn.addEventListener('click', initGame);
+restartBtn.addEventListener('click', () => {
+  unlockAudio();
+  initGame();
+});
 
 function endGame(reason) {
   gameOver = true;
@@ -390,11 +477,13 @@ function update() {
     snake.pop();
   }
 
-  // Comer fruta: +1 ponto, aumenta tamanho, aumenta velocidade e faz surgir um inseto
+  // Comer fruta
   if (fruit) {
     fruit.pulse += 0.1;
     const distFruit = Math.hypot(newX - fruit.x, newY - fruit.y);
     if (distFruit < fruit.radius + 14) {
+      playNhacSound();
+      spawnPopup(fruit.x, fruit.y - 10, 'NHAC!');
       score += 1;
       snakeLength += 12;
       speed = Math.min(baseSpeed + score * 0.16, 6.2);
@@ -404,7 +493,7 @@ function update() {
     }
   }
 
-  // Mover e comer insetos: aumentam o tamanho da cobrinha (e somam +1 ponto)
+  // Comer insetos
   for (let i = bugs.length - 1; i >= 0; i--) {
     const b = bugs[i];
     b.wobble += 0.14;
@@ -415,18 +504,26 @@ function update() {
     if (b.y < 24 || b.y > H - 24) b.vy *= -1;
 
     if (Math.hypot(newX - b.x, newY - b.y) < b.radius + 13) {
+      playNhacSound();
+      spawnPopup(b.x, b.y - 10, 'NHAC!');
       score += 1;
-      snakeLength += 14; // Cresce ainda mais ao comer o inseto
+      snakeLength += 14;
       bugs.splice(i, 1);
       updateHUD();
     }
   }
 
-  // Encerrar ao colidir com ela mesma
+  // Atualiza texto flutuante "NHAC!"
+  for (let i = popups.length - 1; i >= 0; i--) {
+    popups[i].y += popups[i].vy;
+    popups[i].life -= 0.025;
+    if (popups[i].life <= 0) popups.splice(i, 1);
+  }
+
+  // Colisão consigo mesma
   for (let i = 18; i < snake.length; i++) {
     const seg = snake[i];
-    const distSelf = Math.hypot(newX - seg.x, newY - seg.y);
-    if (distSelf < 11) {
+    if (Math.hypot(newX - seg.x, newY - seg.y) < 11) {
       endGame('A cobrinha colidiu com ela mesma!');
       return;
     }
@@ -522,6 +619,20 @@ function draw() {
       ctx.fill();
     }
   }
+
+  // Desenha o texto "NHAC!" subindo
+  popups.forEach(p => {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, p.life);
+    ctx.font = 'bold 20px Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#3e2723';
+    ctx.strokeText(p.text, p.x, p.y);
+    ctx.fillStyle = '#ffeb3b';
+    ctx.fillText(p.text, p.x, p.y);
+    ctx.restore();
+  });
 }
 
 function loop() {
