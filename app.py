@@ -1,691 +1,654 @@
+import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
-import pandas as pd
 
+# Configuração da página
 st.set_page_config(
     page_title="Cobrinha na Horta 3D",
     page_icon="🐍",
     layout="wide",
-    initial_sidebar_state="collapsed"
+    initial_sidebar_state="collapsed",
 )
 
-st.markdown("""
+# Estilo customizado para deixar o layout limpo e focado no jogo
+st.markdown(
+    """
     <style>
         .block-container {
             padding-top: 1.5rem;
             padding-bottom: 1rem;
+            max-width: 1100px;
         }
         h1 {
-            text-align: center;
             color: #2e7d32;
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            text-align: center;
+            margin-bottom: 0.2rem;
         }
-        .subtitle {
+        .subtitulo {
             text-align: center;
             color: #558b2f;
+            font-size: 1.05rem;
             margin-bottom: 1rem;
         }
     </style>
-""", unsafe_allow_html=True)
+    """,
+    unsafe_allow_html=True,
+)
 
 st.title("🐍 Cobrinha na Horta 3D")
 st.markdown(
-    '<p class="subtitle">Controle com o <b>Mouse</b> (PC) ou <b>Toque na Tela</b> (Mobile) • Coma frutas, desvie dos insetos e não bata em si mesmo!</p>',
-    unsafe_allow_html=True
+    '<p class="subtitulo">Mova o <b>mouse</b> (ou toque/arraste no <b>celular</b>) para guiar a cobrinha. '
+    'Coma as frutas e os insetos, mas cuidado para não bater no próprio corpo!</p>',
+    unsafe_allow_html=True,
 )
 
-if "tabela_frutas" not in st.session_state:
-    st.session_state.tabela_frutas = pd.DataFrame([
-        {"Fruta": "🍎 Maçã", "Pontos": 1, "Efeito": "Faz 'nhac!', aumenta tamanho e velocidade + surge um inseto"},
-        {"Fruta": "🍓 Morango", "Pontos": 1, "Efeito": "Faz 'nhac!', aumenta tamanho e velocidade + surge um inseto"},
-        {"Fruta": "🍊 Laranja", "Pontos": 1, "Efeito": "Faz 'nhac!', aumenta tamanho e velocidade + surge um inseto"},
-        {"Fruta": "🍇 Uva", "Pontos": 1, "Efeito": "Faz 'nhac!', aumenta tamanho e velocidade + surge um inseto"},
-        {"Fruta": "🍉 Melancia", "Pontos": 1, "Efeito": "Faz 'nhac!', aumenta tamanho e velocidade + surge um inseto"},
-        {"Fruta": "🐞 Joaninha / 🐝 Abelha", "Pontos": "Fim de Jogo", "Efeito": "Obstáculo móvel - Desvie! Toca som de fim de jogo"},
-    ])
-
-game_html = """
+# Jogo completo em HTML5 Canvas com estética 3D, cenário de horta,
+# controle suave por mouse/touch, sem obstáculos e reinício instantâneo.
+jogo_html = r"""
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <style>
   * {
     box-sizing: border-box;
     user-select: none;
     -webkit-user-select: none;
-    touch-action: none;
-  }
-  body {
     margin: 0;
     padding: 0;
+  }
+  body {
+    background: transparent;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    background: transparent;
-    font-family: 'Segoe UI', system-ui, sans-serif;
+    overflow: hidden;
   }
   #hud {
     width: 100%;
-    max-width: 820px;
+    max-width: 900px;
     display: flex;
     justify-content: space-between;
     align-items: center;
     background: linear-gradient(135deg, #2e7d32, #1b5e20);
-    color: #ffffff;
-    padding: 10px 20px;
+    color: #fff;
+    padding: 10px 18px;
     border-radius: 14px 14px 0 0;
     box-shadow: 0 4px 10px rgba(0,0,0,0.2);
-    font-size: 1.05rem;
-    font-weight: bold;
-    gap: 8px;
-    flex-wrap: wrap;
+    font-size: 16px;
+    font-weight: 600;
   }
-  .badge {
-    background: rgba(255,255,255,0.2);
-    padding: 4px 12px;
-    border-radius: 20px;
+  .hud-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
-  #soundBtn {
-    background: rgba(255,255,255,0.22);
-    color: #fff;
-    border: 1px solid rgba(255,255,255,0.4);
-    border-radius: 20px;
-    padding: 4px 12px;
-    font-size: 0.95rem;
-    font-weight: bold;
-    cursor: pointer;
-  }
-  #soundBtn:hover {
-    background: rgba(255,255,255,0.35);
-  }
-  #game-container {
+  #canvas-container {
     position: relative;
     width: 100%;
-    max-width: 820px;
+    max-width: 900px;
     border-radius: 0 0 14px 14px;
     overflow: hidden;
     box-shadow: 0 12px 28px rgba(0,0,0,0.35);
-    border: 4px solid #4e342e;
+    border: 4px solid #3e2723;
     border-top: none;
-    background-color: #6d4c41;
+    touch-action: none;
   }
   canvas {
     display: block;
     width: 100%;
     height: auto;
     cursor: crosshair;
+    background: #6d4c41;
   }
   #overlay {
     position: absolute;
     inset: 0;
-    background: rgba(27, 45, 20, 0.78);
+    background: rgba(20, 35, 18, 0.78);
+    backdrop-filter: blur(4px);
     display: none;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    color: #fff;
+    color: #ffffff;
     text-align: center;
     padding: 20px;
   }
   #overlay h2 {
-    font-size: 2.6rem;
-    margin: 0 0 10px 0;
+    font-size: 42px;
     color: #ffeb3b;
-    text-shadow: 2px 4px 0px #b71c1c;
+    text-shadow: 0 4px 10px rgba(0,0,0,0.6);
+    margin-bottom: 10px;
   }
   #overlay p {
-    font-size: 1.3rem;
-    margin: 6px 0 22px 0;
+    font-size: 22px;
+    margin-bottom: 24px;
+    color: #e8f5e9;
   }
-  #restartBtn {
+  #btn-restart {
     background: linear-gradient(180deg, #ffca28, #f57c00);
     color: #3e2723;
     border: none;
     padding: 14px 36px;
-    font-size: 1.25rem;
-    font-weight: bold;
+    font-size: 20px;
+    font-weight: 800;
     border-radius: 50px;
     cursor: pointer;
-    box-shadow: 0 6px 0 #e65100, 0 10px 20px rgba(0,0,0,0.35);
-    transition: transform 0.1s, box-shadow 0.1s;
+    box-shadow: 0 6px 0 #b34f00, 0 10px 20px rgba(0,0,0,0.4);
+    transition: transform 0.1s ease, box-shadow 0.1s ease;
   }
-  #restartBtn:active {
+  #btn-restart:hover {
+    filter: brightness(1.06);
+  }
+  #btn-restart:active {
     transform: translateY(4px);
-    box-shadow: 0 2px 0 #e65100;
+    box-shadow: 0 2px 0 #b34f00, 0 4px 10px rgba(0,0,0,0.4);
+  }
+  @media (max-width: 600px) {
+    #hud {
+      font-size: 13px;
+      padding: 8px 12px;
+    }
+    #overlay h2 { font-size: 32px; }
+    #overlay p { font-size: 18px; }
   }
 </style>
 </head>
 <body>
 
 <div id="hud">
-  <div>🏆 Placar: <span id="scoreVal" class="badge">0</span></div>
-  <div>⚡ Velocidade: <span id="speedVal" class="badge">1.0x</span></div>
-  <div>🐞 Insetos: <span id="bugVal" class="badge">0</span></div>
-  <button id="soundBtn" type="button">🔊 Som: Ligado</button>
+  <div class="hud-item">🏆 Placar: <span id="score">0.0</span></div>
+  <div class="hud-item">🥇 Recorde: <span id="highscore">0.0</span></div>
+  <div class="hud-item">⚡ Velocidade: <span id="speed">1.0x</span></div>
 </div>
 
-<div id="game-container">
-  <canvas id="gameCanvas" width="800" height="520"></canvas>
+<div id="canvas-container">
+  <canvas id="gameCanvas" width="900" height="540"></canvas>
   <div id="overlay">
     <h2>Fim de Jogo!</h2>
-    <p id="finalReason">Você colidiu!</p>
-    <p>Placar final: <strong id="finalScore">0</strong> pontos</p>
-    <button id="restartBtn" type="button">🔄 Reiniciar Jogo</button>
+    <p id="final-score">Pontuação final: 0.0</p>
+    <button id="btn-restart">🔄 Reiniciar</button>
   </div>
 </div>
 
 <script>
-(function() {
+(() => {
   const canvas = document.getElementById('gameCanvas');
   const ctx = canvas.getContext('2d');
+  const scoreEl = document.getElementById('score');
+  const highScoreEl = document.getElementById('highscore');
+  const speedEl = document.getElementById('speed');
   const overlay = document.getElementById('overlay');
-  const scoreVal = document.getElementById('scoreVal');
-  const speedVal = document.getElementById('speedVal');
-  const bugVal = document.getElementById('bugVal');
-  const finalScore = document.getElementById('finalScore');
-  const finalReason = document.getElementById('finalReason');
-  const restartBtn = document.getElementById('restartBtn');
-  const soundBtn = document.getElementById('soundBtn');
+  const finalScoreEl = document.getElementById('final-score');
+  const btnRestart = document.getElementById('btn-restart');
 
-  function drawRoundedRect(targetCtx, x, y, w, h, r) {
-    const radius = Math.min(r, w / 2, h / 2);
-    targetCtx.beginPath();
-    targetCtx.moveTo(x + radius, y);
-    targetCtx.arcTo(x + w, y, x + w, y + h, radius);
-    targetCtx.arcTo(x + w, y + h, x, y + h, radius);
-    targetCtx.arcTo(x, y + h, x, y, radius);
-    targetCtx.arcTo(x, y, x + w, y, radius);
-    targetCtx.closePath();
-  }
-
-  // --- Efeitos Sonoros ("Nhac!" e "Fim de Jogo") ---
-  let audioCtx = null;
-  let soundEnabled = true;
-
-  function unlockAudio() {
-    try {
-      if (!audioCtx) {
-        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-        if (AudioContextClass) {
-          audioCtx = new AudioContextClass();
-        }
-      }
-      if (audioCtx && audioCtx.state === 'suspended') {
-        audioCtx.resume().catch(() => {});
-      }
-    } catch (e) {}
-  }
-
-  function playNhacSound() {
-    if (!soundEnabled) return;
-    unlockAudio();
-    if (!audioCtx) return;
-
-    try {
-      const now = audioCtx.currentTime;
-
-      const osc1 = audioCtx.createOscillator();
-      const gain1 = audioCtx.createGain();
-      osc1.type = 'triangle';
-      osc1.frequency.setValueAtTime(520, now);
-      osc1.frequency.exponentialRampToValueAtTime(180, now + 0.08);
-      gain1.gain.setValueAtTime(0.32, now);
-      gain1.gain.exponentialRampToValueAtTime(0.01, now + 0.09);
-      osc1.connect(gain1);
-      gain1.connect(audioCtx.destination);
-      osc1.start(now);
-      osc1.stop(now + 0.09);
-
-      const osc2 = audioCtx.createOscillator();
-      const gain2 = audioCtx.createGain();
-      osc2.type = 'sine';
-      osc2.frequency.setValueAtTime(340, now + 0.06);
-      osc2.frequency.exponentialRampToValueAtTime(640, now + 0.13);
-      osc2.frequency.exponentialRampToValueAtTime(220, now + 0.21);
-      gain2.gain.setValueAtTime(0.28, now + 0.06);
-      gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-      osc2.connect(gain2);
-      gain2.connect(audioCtx.destination);
-      osc2.start(now + 0.06);
-      osc2.stop(now + 0.22);
-    } catch (e) {}
-  }
-
-  function playGameOverSound() {
-    if (!soundEnabled) return;
-    unlockAudio();
-    if (!audioCtx) return;
-
-    try {
-      const now = audioCtx.currentTime;
-      const notes = [
-        { freq: 392.00, start: 0.00, dur: 0.14 },
-        { freq: 349.23, start: 0.14, dur: 0.14 },
-        { freq: 311.13, start: 0.28, dur: 0.14 },
-        { freq: 261.63, start: 0.42, dur: 0.36 }
-      ];
-
-      notes.forEach(n => {
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(n.freq, now + n.start);
-        osc.frequency.exponentialRampToValueAtTime(n.freq * 0.92, now + n.start + n.dur);
-
-        gain.gain.setValueAtTime(0.001, now + n.start);
-        gain.gain.linearRampToValueAtTime(0.20, now + n.start + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + n.start + n.dur);
-
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start(now + n.start);
-        osc.stop(now + n.start + n.dur + 0.02);
-      });
-    } catch (e) {}
-  }
-
-  soundBtn.addEventListener('click', () => {
-    soundEnabled = !soundEnabled;
-    soundBtn.textContent = soundEnabled ? '🔊 Som: Ligado' : '🔇 Som: Desligado';
-    if (soundEnabled) unlockAudio();
-  });
-
-  // --- Cenário de Horta ---
   const W = canvas.width;
   const H = canvas.height;
-  const bgCanvas = document.createElement('canvas');
-  bgCanvas.width = W;
-  bgCanvas.height = H;
-  const bgCtx = bgCanvas.getContext('2d');
 
-  function drawGardenBackground() {
-    bgCtx.fillStyle = '#558b2f';
-    bgCtx.fillRect(0, 0, W, H);
+  // Catálogo de frutas variadas (1 ponto cada)
+  const FRUTAS = [
+    { nome: 'Maçã', cor: '#e53935', brilho: '#ff8a80', folha: '#43a047', emoji: '🍎' },
+    { nome: 'Morango', cor: '#d81b60', brilho: '#ff80ab', folha: '#2e7d32', emoji: '🍓' },
+    { nome: 'Laranja', cor: '#fb8c00', brilho: '#ffd180', folha: '#388e3c', emoji: '🍊' },
+    { nome: 'Melancia', cor: '#43a047', brilho: '#a5d6a7', folha: '#1b5e20', emoji: '🍉' },
+    { nome: 'Uva', cor: '#8e24aa', brilho: '#ea80fc', folha: '#43a047', emoji: '🍇' },
+    { nome: 'Cereja', cor: '#c62828', brilho: '#ff5252', folha: '#388e3c', emoji: '🍒' },
+    { nome: 'Pera', cor: '#c0ca33', brilho: '#f4ff81', folha: '#33691e', emoji: '🍐' },
+    { nome: 'Pêssego', cor: '#ff7043', brilho: '#ffab91', folha: '#2e7d32', emoji: '🍑' },
+    { nome: 'Tomate', cor: '#f4511e', brilho: '#ff9e80', folha: '#1b5e20', emoji: '🍅' }
+  ];
 
-    const beds = [
-      { x: 40, y: 40, w: 330, h: 120 },
-      { x: 430, y: 40, w: 330, h: 120 },
-      { x: 40, y: 200, w: 330, h: 120 },
-      { x: 430, y: 200, w: 330, h: 120 },
-      { x: 40, y: 360, w: 330, h: 120 },
-      { x: 430, y: 360, w: 330, h: 120 },
-    ];
+  // Insetos (0.5 ponto cada)
+  const INSETOS = [
+    { nome: 'Joaninha', emoji: '🐞' },
+    { nome: 'Abelha', emoji: '🐝' },
+    { nome: 'Besouro', emoji: '🪲' },
+    { nome: 'Grilo', emoji: '🦗' },
+    { nome: 'Borboleta', emoji: '🦋' }
+  ];
 
-    beds.forEach(b => {
-      bgCtx.fillStyle = 'rgba(0, 0, 0, 0.25)';
-      drawRoundedRect(bgCtx, b.x + 6, b.y + 8, b.w, b.h, 14);
-      bgCtx.fill();
-
-      bgCtx.fillStyle = '#8d6e63';
-      drawRoundedRect(bgCtx, b.x, b.y, b.w, b.h, 12);
-      bgCtx.fill();
-
-      bgCtx.fillStyle = '#5d4037';
-      drawRoundedRect(bgCtx, b.x + 8, b.y + 8, b.w - 16, b.h - 16, 8);
-      bgCtx.fill();
-
-      bgCtx.strokeStyle = '#4e342e';
-      bgCtx.lineWidth = 6;
-      for (let row = b.y + 28; row < b.y + b.h - 16; row += 26) {
-        bgCtx.beginPath();
-        bgCtx.moveTo(b.x + 20, row);
-        bgCtx.lineTo(b.x + b.w - 20, row);
-        bgCtx.stroke();
-
-        for (let col = b.x + 42; col < b.x + b.w - 30; col += 55) {
-          bgCtx.fillStyle = '#7cb342';
-          bgCtx.beginPath();
-          bgCtx.ellipse(col - 5, row - 4, 6, 3, -0.5, 0, Math.PI * 2);
-          bgCtx.ellipse(col + 5, row - 4, 6, 3, 0.5, 0, Math.PI * 2);
-          bgCtx.fill();
-        }
-      }
+  // Detalhes decorativos da horta (gerados uma vez para manter FPS alto)
+  const plantasHorta = [];
+  for (let i = 0; i < 42; i++) {
+    plantasHorta.push({
+      x: 24 + Math.random() * (W - 48),
+      y: 24 + Math.random() * (H - 48),
+      r: 4 + Math.random() * 6,
+      tipo: Math.random() > 0.35 ? 'grama' : 'flor',
+      cor: Math.random() > 0.5 ? '#fff59d' : '#f8bbd0'
     });
-
-    bgCtx.fillStyle = '#689f38';
-    for (let i = 0; i < 60; i++) {
-      const gx = Math.random() * W;
-      const gy = Math.random() * H;
-      bgCtx.beginPath();
-      bgCtx.arc(gx, gy, 3 + Math.random() * 4, 0, Math.PI * 2);
-      bgCtx.fill();
-    }
   }
-
-  drawGardenBackground();
-
-  const FRUITS = ['🍎', '🍓', '🍊', '🍇', '🍉', '🍐', '🍒', '🥝'];
-  const BUGS = ['🐞', '🐝', '🪲', '🦟'];
 
   let snake = [];
-  let snakeLength = 22;
-  let baseSpeed = 2.0;
-  let speed = baseSpeed;
+  let headX = W / 2;
+  let headY = H / 2;
   let angle = 0;
-  let targetAngle = 0;
-  let pointer = { x: W / 2 + 100, y: H / 2 };
-  let score = 0;
-  let fruit = null;
-  let bugs = [];
-  let popups = [];
-  let gameOver = false;
-  let animId = null;
+  let targetX = W / 2 + 120;
+  let targetY = H / 2;
 
-  function spawnPopup(x, y, text = 'NHAC!') {
-    popups.push({ x, y, text, life: 1.0, vy: -1.4 });
+  let baseSpeed = 2.0; // Velocidade inicial pequena
+  let currentSpeed = baseSpeed;
+  let score = 0;
+  let highScore = Number(localStorage.getItem('cobrinha_horta_record') || 0);
+  let targetLength = 90; // Comprimento inicial em pixels
+  let gameOver = false;
+
+  let frutaAtual = null;
+  let insetoAtual = null;
+  let insetoTimer = 0;
+  let animTime = 0;
+
+  highScoreEl.textContent = highScore.toFixed(1);
+
+  function spawnItem(radius = 22) {
+    let x, y, valido = false;
+    let tentativas = 0;
+    while (!valido && tentativas < 60) {
+      x = 45 + Math.random() * (W - 90);
+      y = 45 + Math.random() * (H - 90);
+      valido = true;
+      for (let i = 0; i < snake.length; i += 6) {
+        const dx = snake[i].x - x;
+        const dy = snake[i].y - y;
+        if (Math.hypot(dx, dy) < radius + 24) {
+          valido = false;
+          break;
+        }
+      }
+      tentativas++;
+    }
+    return { x, y };
   }
 
-  function initGame() {
-    gameOver = false;
-    score = 0;
-    speed = baseSpeed;
-    snakeLength = 22;
-    snake = [];
-    popups = [];
-    const startX = W / 2;
-    const startY = H / 2;
+  function gerarFruta() {
+    const pos = spawnItem(24);
+    const f = FRUTAS[Math.floor(Math.random() * FRUTAS.length)];
+    frutaAtual = { ...f, x: pos.x, y: pos.y, r: 17 };
+  }
 
-    for (let i = 0; i < snakeLength; i++) {
-      snake.push({ x: startX - i * 3, y: startY });
+  function gerarInseto() {
+    const pos = spawnItem(20);
+    const ins = INSETOS[Math.floor(Math.random() * INSETOS.length)];
+    insetoAtual = {
+      ...ins,
+      x: pos.x,
+      y: pos.y,
+      r: 15,
+      vx: (Math.random() - 0.5) * 1.1,
+      vy: (Math.random() - 0.5) * 1.1
+    };
+    insetoTimer = 600; // Permanece ~10 segundos na tela
+  }
+
+  function resetGame() {
+    headX = W / 2;
+    headY = H / 2;
+    angle = 0;
+    targetX = headX + 120;
+    targetY = headY;
+    baseSpeed = 2.0;
+    currentSpeed = baseSpeed;
+    score = 0;
+    targetLength = 95;
+    gameOver = false;
+    snake = [];
+
+    for (let i = 0; i < 60; i++) {
+      snake.push({ x: headX - i * 1.8, y: headY });
     }
 
-    angle = 0;
-    targetAngle = 0;
-    pointer = { x: startX + 120, y: startY };
-    bugs = [];
+    gerarFruta();
+    insetoAtual = null;
+    insetoTimer = 180; // Primeiro inseto aparece após alguns segundos
 
-    spawnFruit();
     updateHUD();
     overlay.style.display = 'none';
-
-    if (animId) cancelAnimationFrame(animId);
-    loop();
-  }
-
-  function spawnFruit() {
-    const margin = 40;
-    fruit = {
-      x: margin + Math.random() * (W - margin * 2),
-      y: margin + Math.random() * (H - margin * 2),
-      emoji: FRUITS[Math.floor(Math.random() * FRUITS.length)],
-      radius: 18,
-      pulse: 0
-    };
-  }
-
-  function spawnBug() {
-    let bx, by, dist;
-    const head = snake[0];
-    do {
-      bx = 40 + Math.random() * (W - 80);
-      by = 40 + Math.random() * (H - 80);
-      dist = Math.hypot(bx - head.x, by - head.y);
-    } while (dist < 180);
-
-    const bAngle = Math.random() * Math.PI * 2;
-    const bSpeed = 1.1 + Math.random() * 1.1;
-
-    bugs.push({
-      x: bx,
-      y: by,
-      vx: Math.cos(bAngle) * bSpeed,
-      vy: Math.sin(bAngle) * bSpeed,
-      emoji: BUGS[Math.floor(Math.random() * BUGS.length)],
-      radius: 15,
-      wobble: Math.random() * 10
-    });
   }
 
   function updateHUD() {
-    scoreVal.textContent = score;
-    speedVal.textContent = (speed / baseSpeed).toFixed(1) + 'x';
-    bugVal.textContent = bugs.length;
+    scoreEl.textContent = score.toFixed(1);
+    if (score > highScore) {
+      highScore = score;
+      localStorage.setItem('cobrinha_horta_record', highScore.toFixed(1));
+    }
+    highScoreEl.textContent = highScore.toFixed(1);
+    speedEl.textContent = (currentSpeed / baseSpeed).toFixed(2) + 'x';
   }
 
-  function updatePointer(clientX, clientY) {
-    unlockAudio();
+  // Controle por mouse e toque (mobile)
+  function atualizarAlvo(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
     const scaleX = W / rect.width;
     const scaleY = H / rect.height;
-    pointer.x = (clientX - rect.left) * scaleX;
-    pointer.y = (clientY - rect.top) * scaleY;
+    targetX = (clientX - rect.left) * scaleX;
+    targetY = (clientY - rect.top) * scaleY;
   }
 
-  canvas.addEventListener('mousedown', e => {
-    updatePointer(e.clientX, e.clientY);
+  canvas.addEventListener('mousemove', (e) => {
+    if (!gameOver) atualizarAlvo(e.clientX, e.clientY);
   });
 
-  canvas.addEventListener('mousemove', e => {
-    updatePointer(e.clientX, e.clientY);
-  });
-
-  canvas.addEventListener('touchstart', e => {
-    if (e.touches && e.touches.length > 0) {
-      updatePointer(e.touches[0].clientX, e.touches[0].clientY);
+  canvas.addEventListener('touchstart', (e) => {
+    if (e.touches.length > 0 && !gameOver) {
+      atualizarAlvo(e.touches[0].clientX, e.touches[0].clientY);
     }
   }, { passive: true });
 
-  canvas.addEventListener('touchmove', e => {
-    if (e.touches && e.touches.length > 0) {
+  canvas.addEventListener('touchmove', (e) => {
+    if (e.touches.length > 0 && !gameOver) {
+      atualizarAlvo(e.touches[0].clientX, e.touches[0].clientY);
       e.preventDefault();
-      updatePointer(e.touches[0].clientX, e.touches[0].clientY);
     }
   }, { passive: false });
 
-  restartBtn.addEventListener('click', () => {
-    unlockAudio();
-    initGame();
-  });
+  btnRestart.addEventListener('click', resetGame);
 
-  function endGame(reason) {
-    if (gameOver) return;
-    gameOver = true;
-    playGameOverSound();
-    finalReason.textContent = reason;
-    finalScore.textContent = score;
-    overlay.style.display = 'flex';
-  }
+  // Desenha o cenário de fundo com tema de Horta em perspectiva 3D
+  function desenharHorta() {
+    // Gramado base externo
+    const gradFundo = ctx.createLinearGradient(0, 0, 0, H);
+    gradFundo.addColorStop(0, '#558b2f');
+    gradFundo.addColorStop(1, '#33691e');
+    ctx.fillStyle = gradFundo;
+    ctx.fillRect(0, 0, W, H);
 
-  function update() {
-    if (gameOver) return;
+    // Canteiros de terra em fileiras (efeito 3D com relevo e sombra)
+    const faixas = 5;
+    const margemY = 30;
+    const alturaFaixa = (H - margemY * 2) / faixas;
 
-    const head = snake[0];
-    const dx = pointer.x - head.x;
-    const dy = pointer.y - head.y;
+    for (let i = 0; i < faixas; i++) {
+      const y = margemY + i * alturaFaixa + 8;
+      const h = alturaFaixa - 18;
 
-    if (Math.hypot(dx, dy) > 8) {
-      targetAngle = Math.atan2(dy, dx);
-    }
-
-    let diff = targetAngle - angle;
-    while (diff < -Math.PI) diff += Math.PI * 2;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    angle += diff * 0.14;
-
-    let newX = head.x + Math.cos(angle) * speed;
-    let newY = head.y + Math.sin(angle) * speed;
-
-    if (newX < 0) newX = W;
-    if (newX > W) newX = 0;
-    if (newY < 0) newY = H;
-    if (newY > H) newY = 0;
-
-    snake.unshift({ x: newX, y: newY });
-
-    while (snake.length > snakeLength) {
-      snake.pop();
-    }
-
-    if (fruit) {
-      fruit.pulse += 0.1;
-      const distFruit = Math.hypot(newX - fruit.x, newY - fruit.y);
-      if (distFruit < fruit.radius + 14) {
-        playNhacSound();
-        spawnPopup(fruit.x, fruit.y - 10, 'NHAC!');
-        score += 1;
-        snakeLength += 10;
-        speed = Math.min(baseSpeed + score * 0.18, 6.5);
-        spawnBug();
-        spawnFruit();
-        updateHUD();
-      }
-    }
-
-    for (let i = 0; i < bugs.length; i++) {
-      const b = bugs[i];
-      b.wobble += 0.15;
-      b.x += b.vx + Math.sin(b.wobble) * 0.6;
-      b.y += b.vy + Math.cos(b.wobble) * 0.6;
-
-      if (b.x < 20 || b.x > W - 20) b.vx *= -1;
-      if (b.y < 20 || b.y > H - 20) b.vy *= -1;
-
-      if (Math.hypot(newX - b.x, newY - b.y) < b.radius + 10) {
-        endGame(`Você esbarrou em um inseto (${b.emoji})!`);
-        return;
-      }
-    }
-
-    for (let i = popups.length - 1; i >= 0; i--) {
-      popups[i].y += popups[i].vy;
-      popups[i].life -= 0.025;
-      if (popups[i].life <= 0) popups.splice(i, 1);
-    }
-
-    for (let i = 18; i < snake.length; i++) {
-      const seg = snake[i];
-      const distSelf = Math.hypot(newX - seg.x, newY - seg.y);
-      if (distSelf < 11) {
-        endGame('A cobrinha colidiu com ela mesma!');
-        return;
-      }
-    }
-  }
-
-  function draw() {
-    ctx.drawImage(bgCanvas, 0, 0);
-
-    if (fruit) {
-      const scale = 1 + Math.sin(fruit.pulse) * 0.08;
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+      // Sombra do canteiro
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
       ctx.beginPath();
-      ctx.ellipse(fruit.x, fruit.y + 14, 14 * scale, 6 * scale, 0, 0, Math.PI * 2);
+      ctx.roundRect(22, y + 6, W - 44, h, 18);
       ctx.fill();
 
-      ctx.save();
-      ctx.translate(fruit.x, fruit.y);
-      ctx.scale(scale, scale);
-      ctx.font = '32px Arial';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(fruit.emoji, 0, 0);
-      ctx.restore();
-    }
-
-    bugs.forEach(b => {
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+      // Terra fofa com gradiente 3D
+      const gradTerra = ctx.createLinearGradient(0, y, 0, y + h);
+      gradTerra.addColorStop(0, '#795548');
+      gradTerra.addColorStop(0.5, '#6d4c41');
+      gradTerra.addColorStop(1, '#4e342e');
+      ctx.fillStyle = gradTerra;
       ctx.beginPath();
-      ctx.ellipse(b.x, b.y + 12, 12, 5, 0, 0, Math.PI * 2);
+      ctx.roundRect(20, y, W - 40, h, 16);
       ctx.fill();
 
-      ctx.font = '26px Arial';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(b.emoji, b.x, b.y);
+      // Sulcos da terra (linhas de plantio)
+      ctx.strokeStyle = 'rgba(62, 39, 35, 0.45)';
+      ctx.lineWidth = 3;
+      for (let s = 1; s <= 2; s++) {
+        ctx.beginPath();
+        ctx.moveTo(42, y + (h / 3) * s);
+        ctx.lineTo(W - 42, y + (h / 3) * s);
+        ctx.stroke();
+      }
+    }
+
+    // Detalhes sutis de brotinhos e florzinhas da horta
+    plantasHorta.forEach(p => {
+      if (p.tipo === 'grama') {
+        ctx.fillStyle = 'rgba(139, 195, 74, 0.45)';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = p.cor;
+        ctx.globalAlpha = 0.65;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
     });
+  }
 
+  function desenharItem3D(item, tamanhoEmoji, flutuacao = 0) {
+    // Sombra projetada no chão (efeito 3D)
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
+    ctx.beginPath();
+    ctx.ellipse(item.x, item.y + 14, item.r * 0.85, item.r * 0.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Brilho suave ao redor
+    const glow = ctx.createRadialGradient(item.x, item.y + flutuacao, 2, item.x, item.y + flutuacao, item.r * 1.45);
+    glow.addColorStop(0, 'rgba(255, 255, 255, 0.45)');
+    glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(item.x, item.y + flutuacao, item.r * 1.45, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Emoji da fruta / inseto
+    ctx.font = `${tamanhoEmoji}px "Segoe UI Emoji", "Apple Color Emoji", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(item.emoji, item.x, item.y + flutuacao);
+  }
+
+  function desenharCobrinha() {
+    // Desenha do rabo até a cabeça com efeito 3D cilíndrico
     for (let i = snake.length - 1; i >= 0; i--) {
       const seg = snake[i];
-      const isHead = (i === 0);
-      const radius = isHead ? 13 : Math.max(7, 12 - (i / snake.length) * 4);
+      const progresso = i / Math.max(1, snake.length - 1);
+      const radius = 12 * (1 - progresso * 0.48) + 4;
 
+      // Sombra no solo
       ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
       ctx.beginPath();
       ctx.arc(seg.x + 3, seg.y + 5, radius, 0, Math.PI * 2);
       ctx.fill();
 
+      // Gradiente 3D do corpo
       const grad = ctx.createRadialGradient(
-        seg.x - radius * 0.35,
-        seg.y - radius * 0.35,
-        radius * 0.1,
+        seg.x - radius * 0.3,
+        seg.y - radius * 0.3,
+        radius * 0.15,
         seg.x,
         seg.y,
         radius
       );
-
-      if (isHead) {
+      if (i % 6 < 3) {
         grad.addColorStop(0, '#c6ff00');
-        grad.addColorStop(0.6, '#64dd17');
-        grad.addColorStop(1, '#1b5e20');
-      } else if (i % 6 < 3) {
-        grad.addColorStop(0, '#b2ff59');
-        grad.addColorStop(0.7, '#43a047');
+        grad.addColorStop(0.5, '#64dd17');
         grad.addColorStop(1, '#1b5e20');
       } else {
-        grad.addColorStop(0, '#ffee58');
-        grad.addColorStop(0.7, '#388e3c');
-        grad.addColorStop(1, '#1b5e20');
+        grad.addColorStop(0, '#aeea00');
+        grad.addColorStop(0.5, '#43a047');
+        grad.addColorStop(1, '#0d3b12');
       }
 
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.arc(seg.x, seg.y, radius, 0, Math.PI * 2);
       ctx.fill();
+    }
 
-      if (isHead) {
-        const eyeOffsetX = Math.cos(angle + 0.6) * 6;
-        const eyeOffsetY = Math.sin(angle + 0.6) * 6;
-        const eyeOffsetX2 = Math.cos(angle - 0.6) * 6;
-        const eyeOffsetY2 = Math.sin(angle - 0.6) * 6;
+    // Cabeça da cobrinha com olhos e língua
+    const head = snake[0];
+    if (!head) return;
 
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(seg.x + eyeOffsetX, seg.y + eyeOffsetY, 3.5, 0, Math.PI * 2);
-        ctx.arc(seg.x + eyeOffsetX2, seg.y + eyeOffsetY2, 3.5, 0, Math.PI * 2);
-        ctx.fill();
+    ctx.save();
+    ctx.translate(head.x, head.y);
+    ctx.rotate(angle);
 
-        ctx.fillStyle = '#000000';
-        ctx.beginPath();
-        ctx.arc(seg.x + eyeOffsetX + Math.cos(angle)*1.2, seg.y + eyeOffsetY + Math.sin(angle)*1.2, 1.8, 0, Math.PI * 2);
-        ctx.arc(seg.x + eyeOffsetX2 + Math.cos(angle)*1.2, seg.y + eyeOffsetY2 + Math.sin(angle)*1.2, 1.8, 0, Math.PI * 2);
-        ctx.fill();
+    // Língua animada
+    const lingua = Math.sin(animTime * 0.25) > 0.2 ? 9 : 4;
+    ctx.strokeStyle = '#ff1744';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(14, 0);
+    ctx.lineTo(14 + lingua, 0);
+    ctx.lineTo(18 + lingua, -3);
+    ctx.moveTo(14 + lingua, 0);
+    ctx.lineTo(18 + lingua, 3);
+    ctx.stroke();
+
+    // Cabeça 3D
+    const headGrad = ctx.createRadialGradient(-3, -4, 2, 0, 0, 16);
+    headGrad.addColorStop(0, '#eeff41');
+    headGrad.addColorStop(0.55, '#558b2f');
+    headGrad.addColorStop(1, '#1b5e20');
+    ctx.fillStyle = headGrad;
+    ctx.beginPath();
+    ctx.ellipse(2, 0, 16, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Olhos
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(7, -6, 4.2, 0, Math.PI * 2);
+    ctx.arc(7, 6, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#111';
+    ctx.beginPath();
+    ctx.arc(8.5, -6, 2.2, 0, Math.PI * 2);
+    ctx.arc(8.5, 6, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function finalizarJogo() {
+    gameOver = true;
+    finalScoreEl.textContent = `Pontuação final: ${score.toFixed(1)} | Recorde: ${highScore.toFixed(1)}`;
+    overlay.style.display = 'flex';
+  }
+
+  function atualizar() {
+    if (gameOver) return;
+    animTime++;
+
+    // Suaviza o giro em direção ao ponteiro do mouse ou toque
+    const dx = targetX - headX;
+    const dy = targetY - headY;
+    const desiredAngle = Math.atan2(dy, dx);
+    let diff = desiredAngle - angle;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    angle += diff * 0.14;
+
+    headX += Math.cos(angle) * currentSpeed;
+    headY += Math.sin(angle) * currentSpeed;
+
+    // Tela aberta sem obstáculos (atravessa as bordas e sai do outro lado)
+    if (headX < 0) headX = W;
+    if (headX > W) headX = 0;
+    if (headY < 0) headY = H;
+    if (headY > H) headY = 0;
+
+    // Evita distorção de segmento ao atravessar a borda
+    if (snake.length > 0 && Math.hypot(headX - snake[0].x, headY - snake[0].y) > W / 2) {
+      // Marca quebra de linha limpa na teletransportação
+      snake.unshift({ x: headX, y: headY });
+    } else {
+      snake.unshift({ x: headX, y: headY });
+    }
+
+    // Mantém o comprimento proporcional ao tamanho acumulado
+    const maxSegments = Math.floor(targetLength / Math.max(1.2, currentSpeed * 0.6));
+    while (snake.length > maxSegments) {
+      snake.pop();
+    }
+
+    // Colisão com o próprio corpo
+    const skip = Math.max(18, Math.floor(28 / Math.max(1, currentSpeed * 0.4)));
+    for (let i = skip; i < snake.length; i++) {
+      const s = snake[i];
+      const dist = Math.hypot(headX - s.x, headY - s.y);
+      if (dist < 11) {
+        finalizarJogo();
+        return;
       }
     }
 
-    popups.forEach(p => {
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, p.life);
-      ctx.font = 'bold 20px Segoe UI, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = '#3e2723';
-      ctx.strokeText(p.text, p.x, p.y);
-      ctx.fillStyle = '#ffeb3b';
-      ctx.fillText(p.text, p.x, p.y);
-      ctx.restore();
-    });
-  }
+    // Colisão com a fruta (+1 ponto, aumenta tamanho e velocidade)
+    if (frutaAtual) {
+      const d = Math.hypot(headX - frutaAtual.x, headY - frutaAtual.y);
+      if (d < frutaAtual.r + 14) {
+        score += 1.0;
+        targetLength += 26;
+        currentSpeed += 0.16;
+        updateHUD();
+        gerarFruta();
+        // chance de aparecer um inseto ao comer fruta
+        if (!insetoAtual && Math.random() < 0.75) {
+          gerarInseto();
+        }
+      }
+    }
 
-  function loop() {
-    update();
-    draw();
-    if (!gameOver) {
-      animId = requestAnimationFrame(loop);
+    // Gerenciamento e colisão com o inseto (+0.5 ponto, aumenta tamanho)
+    if (insetoAtual) {
+      insetoAtual.x += insetoAtual.vx;
+      insetoAtual.y += insetoAtual.vy;
+      if (insetoAtual.x < 30 || insetoAtual.x > W - 30) insetoAtual.vx *= -1;
+      if (insetoAtual.y < 30 || insetoAtual.y > H - 30) insetoAtual.vy *= -1;
+
+      const dIns = Math.hypot(headX - insetoAtual.x, headY - insetoAtual.y);
+      if (dIns < insetoAtual.r + 14) {
+        score += 0.5;
+        targetLength += 14;
+        updateHUD();
+        insetoAtual = null;
+        insetoTimer = 260;
+      } else {
+        insetoTimer--;
+        if (insetoTimer <= 0) {
+          insetoAtual = null;
+          insetoTimer = 240;
+        }
+      }
+    } else {
+      insetoTimer--;
+      if (insetoTimer <= 0) {
+        gerarInseto();
+      }
     }
   }
 
-  initGame();
+  function renderizar() {
+    desenharHorta();
+
+    const bob = Math.sin(animTime * 0.12) * 3;
+    if (frutaAtual) desenharItem3D(frutaAtual, 30, bob);
+    if (insetoAtual) desenharItem3D(insetoAtual, 26, Math.cos(animTime * 0.2) * 2.5);
+
+    desenharCobrinha();
+  }
+
+  function loop() {
+    atualizar();
+    renderizar();
+    requestAnimationFrame(loop);
+  }
+
+  resetGame();
+  loop();
 })();
 </script>
 </body>
 </html>
 """
 
-components.html(game_html, height=620, scrolling=False)
+# Renderiza o jogo em tela cheia responsiva
+components.html(jogo_html, height=630, scrolling=False)
 
-with st.expander("📋 Guia da Horta (Tabela gerada com Pandas)"):
-    st.dataframe(st.session_state.tabela_frutas, hide_index=True)
+# Tabela de regras e pontuação usando Pandas
+with st.expander("📋 Regras do Jogo e Tabela de Pontuação", expanded=False):
+    regras_df = pd.DataFrame(
+        [
+            {"Item": "🍓 Frutas Variadas (Maçã, Morango, Uva, etc.)", "Pontuação": "+1.0 ponto", "Efeito": "Aumenta tamanho e velocidade"},
+            {"Item": "🐞 Insetos (Joaninha, Abelha, Grilo, etc.)", "Pontuação": "+0.5 ponto", "Efeito": "Aumenta o tamanho da cobrinha"},
+            {"Item": "🐍 Colisão com o próprio corpo", "Pontuação": "Fim de Jogo", "Efeito": "Exibe o botão Reiniciar"},
+            {"Item": "🌱 Bordas da Horta", "Pontuação": "Sem obstáculos", "Efeito": "A cobrinha atravessa para o outro lado"},
+        ]
+    )
+    st.dataframe(regras_df, use_container_width=True, hide_index=True)
